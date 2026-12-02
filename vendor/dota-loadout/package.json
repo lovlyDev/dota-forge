@@ -1,0 +1,24 @@
+{
+  "name": "dota-loadout",
+  "version": "0.2.0",
+  "description": "Every Dota 2 hero live in the browser with three.js, in any of the game's items: the game's hero shader, loadout light, animations and particle effects",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/justkiddingxd/dota-loadout.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./element": "./src/element.js",
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "three": ">=0.180.0"
+  }
+}
