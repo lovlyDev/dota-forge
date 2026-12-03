@@ -10,6 +10,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource/barlow": "5.2.8",
+    "@fontsource/roboto": "5.2.10",
+    "@phosphor-icons/react": "2.1.10",
     "dota-loadout": "file:vendor/dota-loadout",
     "react": "19.3.1",
     "react-dom": "19.3.1",
