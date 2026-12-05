@@ -17,7 +17,8 @@ export function Forge() {
   const { t } = useLang();
   const copy = (ru: string, en: string) => t({ ru, en });
   const graphics = useGraphics();
-  const f = useForge(graphics.bloom, graphics.quality, graphics.intensity);
+  const [tab, setTab] = useState<ForgeTab>(() => new URLSearchParams(location.search).get('tab') === 'prices' ? 'prices' : 'heroes');
+  const f = useForge(graphics.bloom, graphics.quality, graphics.intensity, tab !== 'prices');
   const settings = useRef<HTMLDialogElement>(null);
   const [openedBuild, setOpenedBuild] = useState<string>();
   const [editing, setEditing] = useState<string>();
@@ -25,7 +26,6 @@ export function Forge() {
   const [recent, setRecent] = useStored<string[]>('recent', []);
   const [builds, setBuilds] = useStored<SavedBuild[]>('builds', []);
   const [collected, setCollected] = useStored<Collected[]>('collection', []);
-  const [tab, setTab] = useState<ForgeTab>(() => new URLSearchParams(location.search).get('tab') === 'prices' ? 'prices' : 'heroes');
   const [rosterEnabled, setRosterEnabled] = useStored<boolean>('rosterOpen', true);
   const [armoryEnabled, setArmoryEnabled] = useStored<boolean>('armoryOpen', true);
   const [compact, setCompact] = useState(() => matchMedia('(max-width: 999px)').matches);

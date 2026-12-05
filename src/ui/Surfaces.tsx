@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton } from './Controls';
+import { positionPopover } from './anchorPopover';
 
 export function Panel(props: ComponentProps<'aside'>) {
   return <aside {...props}/>;
@@ -59,15 +60,7 @@ export function Popover({label, icon, children}: {label: string; icon: ReactNode
   return <>
     <IconButton aria-label={label} popoverTarget={id} onClick={event => {
       if (!panel.current) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      const above = innerHeight - rect.bottom < 240 && rect.top > innerHeight - rect.bottom;
-      const width = Math.min(256, innerWidth - 16);
-      panel.current.style.width = width + 'px';
-      panel.current.style.left = Math.max(8, Math.min(rect.right - width, innerWidth - width - 8)) + 'px';
-      panel.current.style.top = above ? 'auto' : rect.bottom + 6 + 'px';
-      panel.current.style.bottom = above ? innerHeight - rect.top + 6 + 'px' : 'auto';
-      panel.current.style.maxHeight = (above ? rect.top : innerHeight - rect.bottom) - 14 + 'px';
-      panel.current.dataset.above = String(above);
+      positionPopover(panel.current, event.currentTarget, 256, 240, 6);
     }}>{icon}</IconButton>
     <div ref={panel} id={id} className="p-options" popover="auto" role="group" aria-label={label}>{children}</div>
   </>;
