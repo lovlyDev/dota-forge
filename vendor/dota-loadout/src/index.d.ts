@@ -95,6 +95,7 @@ export class Loadout {
   /** An address ('#terrorblade/hero_base=5957~gold'), or a hero's id with what he wears and { gems, unusual, kinetic } by slot. */
   show(hero: string, worn?: Worn, extras?: { gems?: Record<string, string>; unusual?: Record<string, number>; kinetic?: Record<string, number> }): Promise<this>;
   readonly address: string;
+  applies(slot: string): boolean;
   heroes(): Promise<{ id: string; name: { en: string; ru: string }; attribute: string; animations: Animation[] }[]>;
   catalogOf(hero: string): Promise<Catalog>;
   /** Couriers and wards (any hero's): wear('courier' | 'ward', id, style) puts one beside him. */

@@ -10,6 +10,7 @@ Dota Forge is a browser-based 3D loadout editor for Dota 2. Try on cosmetic item
 - Preview items on the model, equip individual pieces or complete sets, and switch between item styles.
 - Rotate and zoom the hero, play animations, and change the backdrop or upload your own.
 - Save builds and collect items in your browser. A share link carries the loadout to another browser.
+- Compare asking prices for the current loadout across LIS-SKINS, Market Dota 2 and Waxpeer.
 
 ## Run locally
 
@@ -21,6 +22,8 @@ npm run dev
 ```
 
 Open the local address printed by Vite. To use a compatible asset mirror, set `VITE_LOADOUT_ASSETS` before starting Vite or building the site.
+
+Run `npm run prices:refresh` to populate the Prices tab locally. GitHub Actions refreshes the published snapshots hourly.
 
 ## Build and test
 

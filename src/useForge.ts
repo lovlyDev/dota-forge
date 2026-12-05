@@ -28,6 +28,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [historyPosition, setHistoryPosition] = useState({undo: false, redo: false});
   const [worn, setWorn] = useState<Loadout['worn']>({});
+  const [activeWorn, setActiveWorn] = useState<Loadout['worn']>({});
   const [address, setAddress] = useState('');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -69,6 +70,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
   function sync(look: Loadout, record = true) {
     const next = look.address;
     setWorn({...look.worn});
+    setActiveWorn(Object.fromEntries(Object.entries(look.worn).filter(([slot, item]) => item && look.applies(slot))));
     setAnimations([...look.viewer.animations]);
     setAddress(next);
     history.replaceState(null, '', next);
@@ -209,7 +211,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
 
   return {
     canvas, sceneInteraction, roster, rosterError, retryRoster: () => {setRosterError(false); setRosterAttempt(n => n + 1);},
-    hero, catalog, ready, busy, error, limitedOutfit, worn, paused, animation, animations,
+    hero, catalog, ready, busy, error, limitedOutfit, worn, activeWorn, paused, animation, animations,
     show, address, historyPosition, stepHistory, preview, restorePreview, previewing,
     wear, acceptingWear: !busy || applyingWear.current,
     togglePause: () => {

@@ -8,6 +8,7 @@ import { Roster } from './Roster';
 import { Armory } from './Armory';
 import { ForgeTopBar, type ForgeTab } from './ForgeTopBar';
 import { HeroStage } from './HeroStage';
+import { LoadoutPrices } from './LoadoutPrices';
 import { ForgeActions } from './ForgeActions';
 import { SavedBuilds, SaveBuildDialog } from './SavedBuilds';
 import { sharedOutfit, useStored, type SavedBuild, type Collected } from './library';
@@ -24,7 +25,7 @@ export function Forge() {
   const [recent, setRecent] = useStored<string[]>('recent', []);
   const [builds, setBuilds] = useStored<SavedBuild[]>('builds', []);
   const [collected, setCollected] = useStored<Collected[]>('collection', []);
-  const [tab, setTab] = useState<ForgeTab>('heroes');
+  const [tab, setTab] = useState<ForgeTab>(() => new URLSearchParams(location.search).get('tab') === 'prices' ? 'prices' : 'heroes');
   const [rosterEnabled, setRosterEnabled] = useStored<boolean>('rosterOpen', true);
   const [armoryEnabled, setArmoryEnabled] = useStored<boolean>('armoryOpen', true);
   const [compact, setCompact] = useState(() => matchMedia('(max-width: 999px)').matches);
@@ -79,6 +80,17 @@ export function Forge() {
     else setArmoryEnabled(open);
   }
 
+  function showTab(next: ForgeTab) {
+    void f.restorePreview();
+    const url = new URL(location.href);
+    if (next === 'prices') url.searchParams.set('tab', 'prices');
+    else if (url.searchParams.get('tab') === 'prices') url.searchParams.delete('tab');
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+    setTab(next);
+    if (next === 'heroes') showRoster(true);
+    else if (next !== 'prices') showArmory(true);
+  }
+
   function randomize() {
     if (!f.catalog) return;
     const outfit = Object.fromEntries(f.catalog.slots.flatMap(slot => {
@@ -116,13 +128,8 @@ export function Forge() {
     if (event.target instanceof HTMLImageElement) event.preventDefault();
   }}>
     <GraphicsSettings settings={graphics} dialogRef={settings} />
-    <ForgeTopBar onSettings={() => settings.current?.showModal()} tab={tab} onTab={next => {
-      void f.restorePreview();
-      setTab(next);
-      if (next === 'heroes') showRoster(true);
-      else showArmory(true);
-    }} />
-    <main className="df-workspace" data-roster={rosterOpen} data-armory={armoryOpen}>
+    <ForgeTopBar onSettings={() => settings.current?.showModal()} tab={tab} onTab={showTab} />
+    <main className="df-workspace" data-roster={rosterOpen} data-armory={armoryOpen} inert={tab === 'prices'}>
       <Roster open={rosterOpen} heroes={f.roster} active={f.hero} favorites={favorites} recent={recent} busy={f.busy}
         onChoose={id => { if (id !== f.hero) void choose(id); else if (compact) showRoster(false); }}
         onClose={() => showRoster(false)} retry={f.rosterError ? f.retryRoster : undefined} />
@@ -136,6 +143,10 @@ export function Forge() {
            />
         : null}
     </main>
+    {tab === 'prices' && <LoadoutPrices forge={f} hero={hero?.name} onBack={() => {
+      showTab('heroes');
+      showArmory(true);
+    }} />}
     <ForgeActions f={f} status={status} onRandomize={randomize} onShare={() => void share()} onSave={() => {
       setEditing(undefined);
       setName((builds.find(b => b.address === f.address && (b.id ?? b.address) === openedBuild) ?? builds.find(b => b.address === f.address))?.name ?? (hero ? t(hero.name) : f.hero));

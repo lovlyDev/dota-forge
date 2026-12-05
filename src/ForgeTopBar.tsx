@@ -4,7 +4,7 @@ import { GlobeIcon } from '@phosphor-icons/react/dist/csr/Globe';
 import { useLang } from './i18n';
 import { ForgeSelect } from './ForgeSelect';
 
-export type ForgeTab = 'heroes' | 'builds' | 'collection';
+export type ForgeTab = 'heroes' | 'builds' | 'collection' | 'prices';
 
 export function ForgeTopBar({ tab, onTab, onSettings }: { onSettings(): void; tab: ForgeTab; onTab(tab: ForgeTab): void }) {
   const { lang, setLang, t } = useLang();
@@ -23,7 +23,7 @@ export function ForgeTopBar({ tab, onTab, onSettings }: { onSettings(): void; ta
         <a className="df-brand-credit" href="https://lovlydev.ru/">by lovlyDev</a>
       </div>
       <nav className="df-nav" aria-label={copy('Разделы', 'Sections')}>
-        {([['heroes','Герои','Heroes'],['builds','Мои сборки','My builds'],['collection','Коллекция','Collection']] as const).map(([id,ru,en]) =>
+        {([['heroes','Герои','Heroes'],['builds','Мои сборки','My builds'],['collection','Коллекция','Collection'],['prices','Цены','Prices']] as const).map(([id,ru,en]) =>
           <Tab key={id} aria-pressed={tab === id} onClick={() => onTab(id)}>{copy(ru,en)}</Tab>)}
       </nav>
       <div className="p-top-tools"><IconButton aria-label={copy('Настройки графики','Graphics settings')} onClick={onSettings}><GearSixIcon aria-hidden="true"/></IconButton><ForgeSelect className="df-lang" icon={GlobeIcon} aria-label={copy('Язык', 'Language')} value={lang} onChange={e => setLang(e.target.value as 'ru' | 'en')}>

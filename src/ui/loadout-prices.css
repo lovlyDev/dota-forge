@@ -1,0 +1,91 @@
+.df-workspace[inert] { visibility: hidden; }
+.df-prices {
+  grid-area: 2 / 1;
+  overflow: auto;
+  background: var(--background);
+  min-width: 0;
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+.df-prices-content {
+  max-width: 78rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 3.5vw, 3rem) clamp(1rem, 4vw, 3rem);
+}
+.df-prices-heading { margin-bottom: var(--space-6); }
+.df-prices-heading h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 650; line-height: 1.15; }
+.df-prices-heading p { margin-top: var(--space-1); color: var(--secondary); }
+.df-prices-summaries {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-8);
+}
+.df-prices-summary {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sidebar);
+}
+.df-prices-summary[data-mixed] { border-color: var(--active); background: var(--surface); }
+.df-prices-summary h2 { font-size: 1rem; line-height: 1.25; font-weight: 600; }
+.df-prices-summary strong {
+  font-size: clamp(1.25rem, 3vw, 1.8rem);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin-top: var(--space-2);
+}
+.df-prices-summary :is(span, time) { font-size: .875rem; color: var(--secondary); }
+.df-prices-summary time { margin-top: var(--space-1); color: var(--muted); }
+.df-prices-section-heading { display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; margin-bottom: var(--space-3); }
+.df-prices-section-heading h2, .df-prices-empty h2 { font-size: 1.15rem; font-weight: 650; }
+.df-prices-offers { border: 1px solid var(--border); border-radius: var(--radius); background: var(--sidebar); }
+.df-prices-offers ul { margin: 0; padding: 0; list-style: none; }
+.df-prices-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+.df-prices-columns { color: var(--secondary); font-size: .875rem; border-radius: var(--radius) var(--radius) 0 0; background: var(--surface); }
+.df-prices-offers li { border-top: 1px solid var(--border); }
+.df-prices-item { display: flex; align-items: center; min-width: 0; gap: var(--space-3); }
+.df-prices-item img { flex: 0 0 auto; object-fit: cover; background: var(--surface); border-radius: var(--radius-sm); }
+.df-prices-item h3 { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.df-prices-item p, .df-prices-cell small, .df-prices-loading, .df-prices-note { font-size: .875rem; color: var(--secondary); }
+.df-prices-cell { display: flex; flex-direction: column; align-items: flex-start; align-self: start; min-width: 0; }
+.df-prices-cell a {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 2.125rem;
+  padding-inline: var(--space-2);
+  margin-inline-start: calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+.df-prices-cell a:hover { background: var(--hover); text-decoration: underline; }
+.df-prices-cell a[data-lowest=true] { color: var(--text); font-weight: 650; }
+.df-prices-cell svg, .df-prices-no-offer { color: var(--muted); }
+.df-prices-cell small { overflow-wrap: anywhere; }
+.df-prices-lowest { font-size: .8125rem; color: var(--secondary); }
+.df-prices-mobile-label { display: none; }
+.df-prices-loading { margin-bottom: var(--space-2); }
+.df-prices-note { margin-top: var(--space-3); }
+.df-prices-empty { padding-block: var(--space-6); color: var(--secondary); }
+.df-prices-empty h2 { color: var(--text); }
+.df-prices-empty button { margin-top: var(--space-4); }
+
+@media (max-width: 740px) {
+  .df-prices-summaries { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .df-prices-columns { display: none; }
+  .df-prices-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .df-prices-offers li:first-child { border-top: 0; }
+  .df-prices-item { grid-column: 1 / -1; margin-bottom: var(--space-2); }
+  .df-prices-mobile-label { display: block; color: var(--secondary); font-size: .8125rem; }
+  .df-prices-cell a { min-height: 2.75rem; }
+}

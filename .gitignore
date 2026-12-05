@@ -1,4 +1,5 @@
 node_modules/
 dist/
 /art/
+/public/market-prices/
 *.tsbuildinfo
