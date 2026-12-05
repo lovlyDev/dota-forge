@@ -12,7 +12,7 @@
   margin-inline: auto;
   padding: clamp(1rem, 3.5vw, 3rem) clamp(1rem, 4vw, 3rem);
 }
-.df-prices-heading { margin-bottom: var(--space-6); }
+.df-prices-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-6); }
 .df-prices-heading h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 650; line-height: 1.15; }
 .df-prices-heading p { margin-top: var(--space-1); color: var(--secondary); }
 .df-prices-summaries {
@@ -76,6 +76,7 @@
 .df-prices-mobile-label { display: none; }
 .df-prices-loading { margin-bottom: var(--space-2); }
 .df-prices-note { margin-top: var(--space-3); }
+.df-prices-note a { text-decoration: underline; text-underline-offset: .15em; }
 .df-prices-empty { padding-block: var(--space-6); color: var(--secondary); }
 .df-prices-empty h2 { color: var(--text); }
 .df-prices-empty button { margin-top: var(--space-4); }

@@ -5,14 +5,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: pages-${{ github.event_name == 'pull_request' && github.event_name || 'deploy' }}-${{ github.ref }}
+  group: pages-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,30 +31,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      - name: Restore marketplace snapshots
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .market-snapshots
-          key: market-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: market-v1-
-      - name: Refresh marketplace snapshots
-        id: prices
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: |
-          if npm run prices:refresh -- .market-snapshots; then
-            echo 'updated=true' >> "$GITHUB_OUTPUT"
-          elif ! compgen -G '.market-snapshots/*.json' > /dev/null; then
-            exit 1
-          fi
-          mkdir -p dist/market-prices
-          cp .market-snapshots/*.json dist/market-prices/
-      - name: Save marketplace snapshots
-        if: steps.prices.outputs.updated == 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: .market-snapshots
-          key: market-v1-${{ github.run_id }}-${{ github.run_attempt }}
+        env:
+          VITE_MARKET_API_URL: ${{ vars.VITE_MARKET_API_URL }}
       - run: cp LICENSE dist/LICENSE
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

@@ -1,47 +1,28 @@
 export const marketplaces = [
-  { id: 'lis', name: 'LIS-SKINS', origin: 'https://lis-skins.com' },
-  { id: 'market', name: 'Market Dota 2', origin: 'https://market.dota2.net' },
-  { id: 'wax', name: 'Waxpeer', origin: 'https://waxpeer.com' },
+  { id: 'lis', name: 'LIS-SKINS' },
+  { id: 'market', name: 'Market Dota 2' },
+  { id: 'wax', name: 'Waxpeer' },
 ] as const;
 
-export type Marketplace = typeof marketplaces[number];
-export type MarketSnapshot = { asOf: number; offers: Map<string, Offer> };
+export const currencies = ['USD', 'RUB', 'UAH', 'EUR', 'KZT'] as const;
+export type Currency = typeof currencies[number];
+type MarketplaceId = typeof marketplaces[number]['id'];
 type Offer = { amount: number; url: string; name: string };
+type MarketPrices = { asOf: number; stale: boolean; offers: [string, Offer][] };
+export type PriceResponse = {
+  markets: Record<MarketplaceId, MarketPrices | null>;
+  exchange: { date: string; rates: Partial<Record<Currency, number>> } | null;
+};
 
-function marketKey(name: string) {
-  return name.normalize('NFKC').replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
-export async function fetchMarket(market: Marketplace, signal: AbortSignal): Promise<MarketSnapshot> {
-  const response = await fetch(import.meta.env.BASE_URL + 'market-prices/' + market.id + '.json', { signal });
-  if (!response.ok) throw new Error('Price list unavailable');
-  const snapshot = await response.json() as { asOf: number; offers: [string, [number, string]][] };
-  if (!Number.isFinite(snapshot.asOf) || !Array.isArray(snapshot.offers)) throw new Error('Invalid price list');
-  const offers = new Map<string, Offer>();
-  for (const [name, [amount, path]] of snapshot.offers) {
-    if (typeof name !== 'string' || typeof path !== 'string' || !Number.isSafeInteger(amount) || amount <= 0) continue;
-    const url = new URL(path, market.origin);
-    if (url.origin !== market.origin) continue;
-    const key = marketKey(name);
-    const current = offers.get(key);
-    if (!current || amount < current.amount) offers.set(key, { name, amount, url: url.href });
-  }
-  if (!offers.size) throw new Error('Empty price list');
-  return { asOf: snapshot.asOf, offers };
-}
-
-const qualityPrefixes = ['Inscribed ', 'Autographed ', 'Exalted '];
-const hasQuality = /^(?:Inscribed|Autographed|Exalted|Genuine|Corrupted|Frozen|Elder|Heroic|Unusual|Legacy|Cursed|Auspicious) /i;
-
-export function bestOffer(snapshot: MarketSnapshot | undefined, name: string) {
-  if (!snapshot) return;
-  const names = hasQuality.test(name) ? [name] : [name, ...qualityPrefixes.map(prefix => prefix + name)];
-  let best: Offer | undefined;
-  for (const candidate of names) {
-    const offer = snapshot.offers.get(marketKey(candidate));
-    if (offer && (!best || offer.amount < best.amount)) best = offer;
-  }
-  return best;
+export async function fetchPrices(items: string, signal: AbortSignal): Promise<PriceResponse> {
+  const endpoint = import.meta.env.VITE_MARKET_API_URL || '/api/prices';
+  const url = new URL(endpoint, location.origin);
+  url.search = items;
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error('Prices API unavailable');
+  const payload = await response.json() as PriceResponse;
+  if (!payload.markets) throw new Error('Invalid prices response');
+  return payload;
 }
 
 export function totalFor(amounts: (number | undefined)[]) {
