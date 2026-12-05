@@ -14,7 +14,7 @@
   line-height: 1.15;
   transition: background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
-.df-action svg, .df-icon svg, .df-portfolio svg, .df-select-trigger svg { width: 1.05em; height: 1.05em; }
+.df-action svg, .df-icon svg, .df-select-trigger svg { width: 1.05em; height: 1.05em; }
 .df-action { background: var(--surface); border-color: var(--border); color: var(--text); white-space: nowrap; }
 .df-icon { width: var(--control); min-width: var(--control); padding: 0; font-size: 1.0625rem; }
 :is(.df-action, .df-icon, .p-key, .df-more, .df-context button, .df-select-trigger, .df-select-menu button):hover:not(:disabled) {

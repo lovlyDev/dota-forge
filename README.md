@@ -1,18 +1,41 @@
 # Dota Forge
 
-Браузерная примерочная Dota 2. Примеряйте экипировку, стили и комплекты, сохраняйте сборки и делитесь ссылками.
+[Live site](http://dota.lovlydev.ru/) · [Русская версия](README.ru.md) · [Report an issue](https://github.com/lovlyDev/dota-forge/issues)
 
-[dota.lovlydev.ru](https://dota.lovlydev.ru/)
+Dota Forge is a browser-based 3D loadout editor for Dota 2. Try on cosmetic items, compare styles and sets, and share the finished outfit with a link.
 
-```powershell
+## What you can do
+
+- Browse heroes by attribute and revisit favorites or recently viewed heroes.
+- Preview items on the model, equip individual pieces or complete sets, and switch between item styles.
+- Rotate and zoom the hero, play animations, and change the backdrop or upload your own.
+- Save builds and collect items in your browser. A share link carries the loadout to another browser.
+
+## Run locally
+
+Use Node.js 22.12 or later and a browser with WebGL 2. The catalog, models, animations, and effects load from the dota-loadout CDN, so the editor needs an internet connection with the default configuration.
+
+```sh
 npm ci
 npm run dev
 ```
 
-Редактор использует WebGL 2 и получает каталог, модели, анимации и эффекты с CDN dota-loadout. Клиент Steam для запуска не требуется. Чтобы использовать собственное зеркало с той же структурой файлов, задайте `VITE_LOADOUT_ASSETS` при сборке.
+Open the local address printed by Vite. To use a compatible asset mirror, set `VITE_LOADOUT_ASSETS` before starting Vite or building the site.
 
-Движок находится в `vendor/dota-loadout`, под лицензией MIT. Игровые ресурсы принадлежат Valve и соответствующим правообладателям. Лицензионные уведомления включены в `public/THIRD-PARTY-NOTICES.txt`.
+## Build and test
 
-Для проверки выполните `npm run typecheck` и `npm run check:ui`. По умолчанию браузерная проверка не пишет изображения. Для записи укажите внешний каталог в `FORGE_SCREENSHOT_DIR`. Для проверки в Firefox дополнительно задайте `FORGE_FIREFOX` с путём к браузеру Playwright.
+```sh
+npm run typecheck
+npm run build
+npm run preview
+```
 
-GitHub Actions проверяет сборку в pull request. Обновления ветки `main` автоматически публикуются на GitHub Pages.
+`npm run check:ui` builds the app and runs a browser smoke test with installed Chrome. Set `FORGE_FIREFOX` to a Playwright Firefox executable to test Firefox as well. If you want screenshots, set `FORGE_SCREENSHOT_DIR` to an output directory of your choice.
+
+GitHub Actions checks pull requests and publishes updates from `main` to GitHub Pages. [Workflow runs](https://github.com/lovlyDev/dota-forge/actions/workflows/deploy.yml)
+
+## License and credits
+
+Dota Forge is developed by [lovlyDev](https://lovlydev.ru/). The original project code is licensed under the [MIT License](LICENSE).
+
+The vendored [dota-loadout viewer](vendor/dota-loadout/UPSTREAM.md) and other dependencies retain their respective licenses. Dota 2 game assets and trademarks belong to their respective owners and are outside the scope of the project license. [Third-party notices](public/THIRD-PARTY-NOTICES.txt)
