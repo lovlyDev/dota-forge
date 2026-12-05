@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLang } from './i18n';
 import { useForge } from './useForge';
+import { cachePortrait } from './media/portraits';
+import { setPortrait } from './media/setPortrait';
+import { GraphicsSettings, useGraphics } from './ui/GraphicsSettings';
 import { Roster } from './Roster';
 import { Armory } from './Armory';
 import { ForgeTopBar, type ForgeTab } from './ForgeTopBar';
@@ -12,13 +15,23 @@ import { sharedOutfit, useStored, type SavedBuild, type Collected } from './libr
 export function Forge() {
   const { t } = useLang();
   const copy = (ru: string, en: string) => t({ ru, en });
-  const f = useForge();
+  const graphics = useGraphics();
+  const f = useForge(graphics.bloom, graphics.quality, graphics.intensity);
+  const settings = useRef<HTMLDialogElement>(null);
+  const [openedBuild, setOpenedBuild] = useState<string>();
+  const [editing, setEditing] = useState<string>();
   const [favorites, setFavorites] = useStored<string[]>('favorites', []);
   const [recent, setRecent] = useStored<string[]>('recent', []);
   const [builds, setBuilds] = useStored<SavedBuild[]>('builds', []);
   const [collected, setCollected] = useStored<Collected[]>('collection', []);
   const [tab, setTab] = useState<ForgeTab>('heroes');
-  const [rosterOpen, setRosterOpen] = useState(() => matchMedia('(min-width: 1000px)').matches);
+  const [rosterEnabled, setRosterEnabled] = useStored<boolean>('rosterOpen', true);
+  const [armoryEnabled, setArmoryEnabled] = useStored<boolean>('armoryOpen', true);
+  const [compact, setCompact] = useState(() => matchMedia('(max-width: 999px)').matches);
+  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 760px)').matches);
+  const [overlay, setOverlay] = useState<'roster' | 'armory'>();
+  const rosterOpen = compact ? overlay === 'roster' : rosterEnabled;
+  const armoryOpen = narrow ? overlay === 'armory' : armoryEnabled;
   const [status, setStatus] = useState('');
   const [name, setName] = useState('');
   const saveDialog = useRef<HTMLDialogElement>(null);
@@ -29,14 +42,41 @@ export function Forge() {
     if (initialized.current || !f.roster.length) return;
     initialized.current = true;
     const shared = sharedOutfit(location.hash);
-    if (shared && f.roster.some(h => h.id === shared.hero)) void choose(shared.hero, shared.address);
-    else void choose(f.hero);
+    if (shared && f.roster.some(h => h.id === shared.hero)) void choose(shared.hero, shared.address, false);
+    else void choose(f.hero, undefined, false);
   }, [f.roster]);
 
-  async function choose(id: string, address?: string) {
+  useEffect(() => {
+    const compactLayout = matchMedia('(max-width: 999px)');
+    const narrowLayout = matchMedia('(max-width: 760px)');
+    const resize = () => {
+      setCompact(compactLayout.matches);
+      setNarrow(narrowLayout.matches);
+      setOverlay(undefined);
+    };
+    compactLayout.addEventListener('change', resize);
+    narrowLayout.addEventListener('change', resize);
+    return () => {
+      compactLayout.removeEventListener('change', resize);
+      narrowLayout.removeEventListener('change', resize);
+    };
+  }, []);
+
+  async function choose(id: string, address?: string, closeOverlay = true) {
     setStatus('');
-    if (matchMedia('(max-width: 999px)').matches) setRosterOpen(false);
+    if (closeOverlay && matchMedia('(max-width: 999px)').matches) setOverlay(undefined);
     if (await f.show(id, address)) setRecent([id, ...recent.filter(x => x !== id)].slice(0, 20));
+  }
+
+  function showRoster(open: boolean) {
+    if (compact) setOverlay(open ? 'roster' : undefined);
+    else setRosterEnabled(open);
+  }
+
+  function showArmory(open: boolean) {
+    if (!open) void f.restorePreview();
+    if (narrow) setOverlay(open ? 'armory' : undefined);
+    else setArmoryEnabled(open);
   }
 
   function randomize() {
@@ -45,7 +85,7 @@ export function Forge() {
       if (slot.persona || ['persona_selector','hero_base','taunt','emblem','courier','ward'].includes(slot.name)) return [];
       const choices = slot.items.filter(id => {
         const item = f.catalog?.items[id];
-        return item && !item.default && !item.styles[0]?.form;
+        return item && !item.default && item.styles[0]?.available && !item.styles[0]?.actor;
       });
       return choices.length ? [[slot.name, choices[Math.floor(Math.random() * choices.length)]]] : [];
     }));
@@ -72,30 +112,54 @@ export function Forge() {
     void choose(item.hero, '#' + item.hero + '/' + item.slot + '=' + item.id);
   }
 
-  return <div className="df-shell">
-    <ForgeTopBar tab={tab} onTab={next => {
+  return <div className="df-shell" data-quality={graphics.quality} data-motion={graphics.motion} onDragStart={event => {
+    if (event.target instanceof HTMLImageElement) event.preventDefault();
+  }}>
+    <GraphicsSettings settings={graphics} dialogRef={settings} />
+    <ForgeTopBar onSettings={() => settings.current?.showModal()} tab={tab} onTab={next => {
       void f.restorePreview();
       setTab(next);
-      if (next === 'heroes') setRosterOpen(true);
+      if (next === 'heroes') showRoster(true);
+      else showArmory(true);
     }} />
-    <main className={'df-workspace' + (rosterOpen ? '' : ' df-workspace-wide')}>
-      {rosterOpen && <Roster heroes={f.roster} active={f.hero} selected={hero} favorites={favorites} recent={recent} busy={f.busy}
-        onChoose={id => { if (id !== f.hero) void choose(id); else if (innerWidth < 1000) setRosterOpen(false); }}
-        onFavorite={toggleFavorite} onClose={() => setRosterOpen(false)} retry={f.rosterError ? f.retryRoster : undefined} />}
-      <HeroStage f={f} hero={hero} rosterOpen={rosterOpen} favorite={favorites.includes(f.hero)}
-        onFavorite={() => toggleFavorite(f.hero)} onOpenRoster={() => setRosterOpen(true)} onRetry={address => void choose(f.hero, address)} setStatus={setStatus} />
+    <main className="df-workspace" data-roster={rosterOpen} data-armory={armoryOpen}>
+      <Roster open={rosterOpen} heroes={f.roster} active={f.hero} favorites={favorites} recent={recent} busy={f.busy}
+        onChoose={id => { if (id !== f.hero) void choose(id); else if (compact) showRoster(false); }}
+        onClose={() => showRoster(false)} retry={f.rosterError ? f.retryRoster : undefined} />
+      <HeroStage f={f} hero={hero} rosterOpen={rosterOpen} armoryOpen={armoryOpen} favorite={favorites.includes(f.hero)}
+        onFavorite={() => toggleFavorite(f.hero)} onOpenRoster={() => showRoster(true)} onOpenArmory={() => showArmory(true)}
+        onRetry={address => void choose(f.hero, address)} setStatus={setStatus} />
+      <Armory open={armoryOpen && tab !== 'builds'} inactive={tab === 'builds'} onClose={() => showArmory(false)} onArmory={() => setTab('heroes')}
+        f={f} collection={tab === 'collection'} collected={collected} onCollect={toggleCollection} onLocate={locate} />
       {tab === 'builds'
-        ? <SavedBuilds builds={builds} busy={f.busy} onOpen={(id, address) => { setTab('heroes'); void choose(id, address); }}
-          onDelete={address => setBuilds(builds.filter(build => build.address !== address))} />
-        : <Armory f={f} collection={tab === 'collection'} collected={collected} onCollect={toggleCollection} onLocate={locate} />}
+        ? <SavedBuilds open={armoryOpen} onClose={() => showArmory(false)} onArmory={()=>setTab('heroes')} builds={builds} heroes={f.roster} onChange={setBuilds} onStatus={setStatus} onRename={build => { setEditing(build.id ?? build.address); setName(build.name); saveDialog.current?.showModal(); }} busy={f.busy} onOpen={(id, address, key) => { setOpenedBuild(key); setTab('heroes'); void choose(id, address); }}
+           />
+        : null}
     </main>
     <ForgeActions f={f} status={status} onRandomize={randomize} onShare={() => void share()} onSave={() => {
-      setName(builds.find(build => build.address === f.address)?.name ?? (hero ? t(hero.name) : f.hero));
+      setEditing(undefined);
+      setName((builds.find(b => b.address === f.address && (b.id ?? b.address) === openedBuild) ?? builds.find(b => b.address === f.address))?.name ?? (hero ? t(hero.name) : f.hero));
       saveDialog.current?.showModal();
     }} />
-    <SaveBuildDialog dialogRef={saveDialog} name={name} setName={setName} onSave={buildName => {
+    <SaveBuildDialog dialogRef={saveDialog} name={name} setName={setName} renaming={!!editing} onSave={buildName => {
+      const updated = new Date().toISOString();
+      if (editing) {
+        setBuilds(builds.map(build => (build.id ?? build.address) === editing ? {...build, name:buildName, updated} : build));
+        return;
+      }
       if (!f.address) return;
-      setBuilds([{ address: f.address, name: buildName }, ...builds.filter(build => build.address !== f.address)]);
+      const previous = builds.find(b => b.address === f.address && (b.id ?? b.address) === openedBuild) ?? builds.find(b => b.address === f.address);
+      const thumbnails = Object.values(f.worn).flatMap(wear => {
+        if (!wear) return [];
+        const icon = f.catalog?.items[wear[0]]?.styles.find(style => style.index === wear[1])?.icon;
+        return icon ? [icon] : [];
+      });
+      if (f.canvas.current && !f.previewing) {
+        void setPortrait(f.canvas.current,f.address).then(image => { if (image) return cachePortrait('builds',f.address,image); }).catch(()=>{});
+      }
+      const build = {id:previous?.id ?? crypto.randomUUID(), address:f.address,name:buildName,updated,thumbnails};
+      setOpenedBuild(build.id);
+      setBuilds([build, ...builds.filter(b => b !== previous)]);
       setStatus(copy('Сборка сохранена', 'Loadout saved'));
     }} />
   </div>;

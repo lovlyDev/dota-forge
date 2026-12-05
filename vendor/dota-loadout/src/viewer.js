@@ -29,7 +29,8 @@ const DEFAULT_LIGHTING = {
   light: { angles: [50, 145, 0], color: [234, 243, 254], scale: 1.45 }, ambient: { angles: [-27, -114, 24], color: [79, 93, 93], scale: 5 },
   shadow: { color: [56, 56, 56], scale: 5 }, camera: { position: [800, -370, 112] },
 };
-const DRAG = 0.008, WHEEL_TURN = 0.006, EASE = 10, GLIDE = 3.5;
+const DRAG = 0.008, WHEEL_TURN = 0.006, EASE = 10, GLIDE = 3.5, RESIZE_SETTLE_MS = 120;
+const BODY_SLOT = /^(?:head|legs|feet|boots|body|armor|torso|chest)(?:_persona_\d+)?$/;
 
 const groupInverse = SOURCE_TO_GLTF.clone().invert();
 const toSource = (m) => groupInverse.clone().multiply(m);
@@ -87,8 +88,14 @@ void main() {
     this.sun = new THREE.DirectionalLight(0xffffff, 0); this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.sun, this.sun.target);
     this.time = { value: 0 }; this.clock = 0; this.paused = false; this.hero = null; this.loading = 0;
+    this.studio = { enabled: true, fill: 0.7 };
+    this.pedestalVisible = true;
     this.view = { center: new THREE.Vector3(0, 2, 0), distance: 10, zoom: 1, zoomTarget: 1 };
+    this.cameraTarget = new THREE.Vector3();
+    this.drawingSize = new THREE.Vector2();
+    this.renderPixelRatio = renderer.getPixelRatio();
     this.turn = { angle: 0, target: 0, velocity: 0, dragging: null };
+    this.interaction = this.options.interactionElement ?? canvas;
     this.listen();
     this.resize = new ResizeObserver(() => this.fit()); this.resize.observe(canvas);
     this.visible = true;
@@ -110,9 +117,11 @@ void main() {
     await new Promise((done) => { if (!manager.itemsTotal || manager.itemsLoaded >= manager.itemsTotal) done(); else { manager.onLoad = done; manager.onError = () => {}; } });
     if (ticket !== this.loading) { hero.dispose(); return null; }
     this.unload(); this.hero = hero; this.scene.add(hero.lib.group, hero.turntable);
-    this.applyLighting(manifest.lighting || DEFAULT_LIGHTING, hero);
     this.turn.angle = this.turn.target = this.turn.velocity = 0; this.view.zoom = this.view.zoomTarget = 1;
-    this.fit();
+    this.applyLighting(manifest.lighting || DEFAULT_LIGHTING, hero);
+    this.options.onZoom?.(1);
+    if (hero.playing) this.options.onAnimation?.(hero.playing);
+    this.fit(true);
     if (this.effigy) await this.statue(this.effigy);
     // Each kinetic gem with the activities it changes (those of the variants with its modifiers).
     const variants = manifest.animations?.variants || [];
@@ -164,41 +173,91 @@ void main() {
   applyLighting(l, hero) {
     const [cx, cy] = l.camera?.position || DEFAULT_LIGHTING.camera.position, facing = -THREE.MathUtils.radToDeg(Math.atan2(cy, cx));
     this.toLight.copy(forward([l.light.angles[0], l.light.angles[1] + facing])).negate(); this.ambientDir.copy(forward([l.ambient.angles[0], l.ambient.angles[1] + facing]));
-    this.light.uLightColor.value.copy(tint(l.light.color, l.light.scale)); this.light.uAmbientColor.value.copy(tint(l.ambient.color, l.ambient.scale));
-    this.light.uAmbientTint.value.copy(tint(l.ambient.color, 1)); this.light.uShadowColor.value.copy(tint(l.shadow.color, l.shadow.scale));
+    this.sceneLighting = l;
+    this.setStudioLighting(this.studio.enabled, this.studio.fill);
+    hero.setPedestalVisible(this.pedestalVisible);
     const { box } = hero, size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3()), r = Math.max(size.x, size.y, size.z) * 0.75 + 0.5;
     this.sun.position.copy(this.toLight).multiplyScalar(r * 3).add(center); this.sun.target.position.copy(center);
     Object.assign(this.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: r * 0.5, far: r * 6 }); this.sun.shadow.camera.updateProjectionMatrix();
-    // Framing: the camera looks level at the hero from far enough to fit him whole; with 'hero' the
-    // pedestal shows only as far as it fits under him, the view a little lower to leave it room.
     this.frameView(hero);
   }
-  // The view: the hero (and pedestal), and the companions beside him (a courier, a ward, a pet) all
-  // the way round the turntable, so that they stay in it as he turns.
+
+  setStudioLighting(enabled, fill) {
+    this.studio = { enabled, fill };
+    const l = this.sceneLighting;
+    if (!l) return;
+    this.light.uLightColor.value.copy(tint(l.light.color, l.light.scale * (enabled ? 1 : .85)));
+    this.light.uAmbientColor.value.copy(tint(l.ambient.color, l.ambient.scale * (enabled ? .65 + .5 * fill : .4)));
+    this.light.uAmbientTint.value.copy(tint(l.ambient.color, 1));
+    this.light.uShadowColor.value.copy(tint(l.shadow.color, l.shadow.scale));
+  }
+
+  setPedestalVisible(visible) {
+    if (this.pedestalVisible === visible) return;
+    this.pedestalVisible = visible;
+    this.hero?.setPedestalVisible(visible);
+  }
+
+  setPixelRatioLimit(limit) {
+    this.renderPixelRatio = Math.min(globalThis.devicePixelRatio || 1, limit);
+    this.fit(true);
+  }
+
+  setBloomStrength(amount) { this.output.material.uniforms.uBloom.value = this.bloom ? amount : 0; }
   frameView(hero = this.hero) {
     if (!hero) return;
-    // An effigy shows whole, its pedestal part of it.
     const byHero = this.options.framing === 'hero' && !this.effigy, frame = (byHero ? hero.heroBox : hero.box).clone(), r = hero.companionReach();
-    // Their reach across the view (their depth only moves them nearer or farther).
     if (r) frame.union(new THREE.Box3(new THREE.Vector3(-r.radius, r.min, frame.min.z), new THREE.Vector3(r.radius, r.max, frame.max.z)));
-    const fsize = frame.getSize(new THREE.Vector3());
-    this.view.center.copy(frame.getCenter(new THREE.Vector3())); this.view.size = fsize;
-    if (byHero && hero.heroBox !== hero.box) { this.view.center.y -= fsize.y * 0.1; this.view.size = fsize.clone().setY(fsize.y * 1.2); }
+    const center = this.view.center;
+    if (byHero) center.copy(hero.bodyCenter);
+    else frame.getCenter(center);
+    const size = frame.getSize(new THREE.Vector3());
+    if (r && byHero) {
+      size.x = 2 * Math.max(center.x - frame.min.x, frame.max.x - center.x);
+      size.y = 2 * Math.max(center.y - frame.min.y, frame.max.y - center.y);
+    }
+    this.view.size = size;
     this.place();
   }
 
-  // ---- camera: the framing at any shape of the canvas.
-  fit() {
+  // Layout can resize every frame during a panel transition. Keep the existing drawing
+  // buffer until it settles, and replace it in the same frame that draws the scene.
+  fit(immediate = false) {
     const { clientWidth: w, clientHeight: h } = this.canvas; if (!w || !h) return;
-    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; const size = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.hdr.setSize(size.x, size.y); this.bloom?.setSize(size.x, size.y);
-    if (this.soft) { this.soft.target.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2)); SOFT.uSceneSize.value.copy(size); }
-    this.camera.fov = 30; this.camera.updateProjectionMatrix(); this.place();
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.place();
+    this.pendingSize = { width: w, height: h, after: performance.now() + (immediate ? 0 : RESIZE_SETTLE_MS) };
+  }
+  resizeDrawingBuffer() {
+    const { width, height, after } = this.pendingSize;
+    if (performance.now() < after) return;
+    this.pendingSize = null;
+    const r = this.renderer;
+    if (this.renderWidth === width && this.renderHeight === height && r.getPixelRatio() === this.renderPixelRatio) return;
+    this.renderWidth = width;
+    this.renderHeight = height;
+    if (r.getPixelRatio() !== this.renderPixelRatio) r.setPixelRatio(this.renderPixelRatio);
+    r.setSize(width, height, false);
+    const size = r.getDrawingBufferSize(this.drawingSize);
+    this.hdr.setSize(size.x, size.y);
+    this.bloom?.setSize(size.x, size.y);
+    if (this.soft) {
+      this.soft.target.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
+      SOFT.uSceneSize.value.copy(size);
+    }
   }
   place() {
     const { center, size, zoom } = this.view; if (!size) return;
+    const target = this.cameraTarget.copy(center);
+    if (this.options.framing === 'hero' && !this.effigy) {
+      const c = Math.cos(this.turn.angle), s = Math.sin(this.turn.angle);
+      target.x = center.x * c + center.z * s;
+      target.z = center.z * c - center.x * s;
+    }
     const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), tanH = tanV * this.camera.aspect;
     const depth = Math.max(size.x, size.z) / 2, distance = Math.max((size.y * 0.62) / tanV, (Math.max(size.x, size.z) * 0.68) / tanH) + depth;
-    this.camera.position.set(center.x, center.y, center.z + distance / zoom); this.camera.lookAt(center.x, center.y, center.z);
+    this.camera.position.set(target.x, target.y, target.z + distance / zoom); this.camera.lookAt(target);
     this.camera.near = Math.max(0.05, distance / zoom / 50); this.camera.far = distance * 10; this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld();
     const view = this.camera.matrixWorldInverse;
     this.light.uLightDir.value.copy(this.toLight).transformDirection(view); this.light.uAmbientDir.value.copy(this.ambientDir).transformDirection(view); this.light.uUp.value.set(0, 1, 0).transformDirection(view);
@@ -207,7 +266,7 @@ void main() {
   // ---- turning: dragging turns the hero, eased toward the wanted angle; let go while moving and
   // he keeps turning, slowing down. The wheel zooms (or turns).
   listen() {
-    const c = this.canvas, t = this.turn;
+    const c = this.interaction, t = this.turn;
     const onHero = (e) => {
       if (this.options.controls !== 'hero') return true; if (!this.hero) return false;
       const r = c.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * 2 - 1, y = -((e.clientY - r.top) / r.height) * 2 + 1;
@@ -223,24 +282,30 @@ void main() {
     this.onWheel = (e) => {
       if (!this.options.wheel || !onHero(e)) return; e.preventDefault();
       const d = (e.deltaMode === 1 ? 16 : 1) * (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? -e.deltaX : e.deltaY);
-      if (this.options.wheel === 'turn') t.target -= d * WHEEL_TURN; else this.view.zoomTarget = THREE.MathUtils.clamp(this.view.zoomTarget * Math.exp(-d * 0.0015), 0.6, 3);
+      if (this.options.wheel === 'turn') t.target -= d * WHEEL_TURN; else this.zoom(this.view.zoomTarget * Math.exp(-d * 0.0015));
     };
     c.addEventListener('pointerdown', this.onDown); c.addEventListener('pointermove', this.onMove); c.addEventListener('pointerup', this.onUp); c.addEventListener('pointercancel', this.onUp);
     c.addEventListener('wheel', this.onWheel, { passive: false });
   }
   // Turns the hero to an angle (radians) or by a step, eased.
   rotate(angle, { relative = false } = {}) { this.turn.target = relative ? this.turn.target + angle : angle; this.turn.velocity = 0; }
-  zoom(value) { this.view.zoomTarget = THREE.MathUtils.clamp(value, 0.6, 3); }
+  zoom(value) {
+    this.view.zoomTarget = THREE.MathUtils.clamp(value, 0.6, this.options.maxZoom ?? 3);
+    this.options.onZoom?.(this.view.zoomTarget);
+  }
 
   frame() {
     // Paused, the hero, his effects and his materials' clock stand still (the effects take a step too
     // small to see, so that they still face the camera); the turntable and zoom go on.
     this.timer.update(); const real = Math.min(this.timer.getDelta(), 0.1), dt = this.paused ? 1e-6 : real; this.clock += dt; this.time.value = this.clock;
     if (!this.visible || document.hidden || !this.hero) { if (!this.hero) { this.renderer.setRenderTarget(null); this.renderer.clear(); } return; }
+    if (this.pendingSize) this.resizeDrawingBuffer();
     const t = this.turn;
     if (!t.dragging) { t.target += t.velocity * real; t.velocity *= Math.exp(-GLIDE * real); }
-    t.angle += (t.target - t.angle) * (1 - Math.exp(-EASE * real)); this.hero.turntable.rotation.y = t.angle;
-    if (Math.abs(this.view.zoomTarget - this.view.zoom) > 1e-4) { this.view.zoom += (this.view.zoomTarget - this.view.zoom) * (1 - Math.exp(-EASE * real)); this.place(); }
+    const angle = t.angle, zoom = this.view.zoom, ease = 1 - Math.exp(-EASE * real);
+    t.angle += (t.target - t.angle) * ease; this.hero.turntable.rotation.y = t.angle;
+    if (Math.abs(this.view.zoomTarget - zoom) > 1e-4) this.view.zoom += (this.view.zoomTarget - zoom) * ease;
+    if (angle !== t.angle || zoom !== this.view.zoom) this.place();
     this.hero.update(dt, this.camera);
     const r = this.renderer; this.hero.lib.group.visible = !this.effigy;
     if (this.soft) {
@@ -256,7 +321,7 @@ void main() {
 
   dispose() {
     this.loading++; this.renderer.setAnimationLoop(null); this.resize.disconnect(); this.intersection.disconnect(); this.unload();
-    const c = this.canvas; c.removeEventListener('pointerdown', this.onDown); c.removeEventListener('pointermove', this.onMove); c.removeEventListener('pointerup', this.onUp); c.removeEventListener('pointercancel', this.onUp); c.removeEventListener('wheel', this.onWheel);
+    const c = this.interaction; c.removeEventListener('pointerdown', this.onDown); c.removeEventListener('pointermove', this.onMove); c.removeEventListener('pointerup', this.onUp); c.removeEventListener('pointercancel', this.onUp); c.removeEventListener('wheel', this.onWheel);
     this.hdr.dispose(); this.bloom?.dispose(); if (this.soft) { this.soft.target.dispose(); this.soft.material.dispose(); SOFT.uSoft.value = false; } this.output.geometry.dispose(); this.output.material.dispose(); this.renderer.dispose();
   }
 }
@@ -414,15 +479,36 @@ async function buildHero(manifest, url, manager, time, light, textureScale = 1) 
   // Bounds in the idle pose (for framing, shadows and the drag area); then the entry, if any.
   if (idle) start(idleName, 0);
   mixer.update(0); turntable.updateMatrixWorld(true);
-  const samples = [], point = new THREE.Vector3(), heroBox = new THREE.Box3(), box = new THREE.Box3();
+  const bodyMeshes = new Set([...heroMeshes, ...items.filter(slot => BODY_SLOT.test(slot)).flatMap(slot => defaults.get(slot)?.meshes ?? [])]);
+  const samples = [], point = new THREE.Vector3(), bodyBox = new THREE.Box3(), heroBox = new THREE.Box3(), box = new THREE.Box3();
   turntable.traverse((o) => { if (!o.isMesh) return; const count = o.geometry.attributes.position.count, step = Math.max(1, Math.ceil(count / 600)); for (let i = 0; i < count; i += step) samples.push([o, i]); });
   const isPedestal = (o) => { for (let p = o; p; p = p.parent) if (p === loaded.pedestal?.scene) return true; return false; };
-  for (const [mesh, i] of samples) { mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld); box.expandByPoint(point); if (!isPedestal(mesh)) heroBox.expandByPoint(point); }
+  for (const [mesh, i] of samples) {
+    mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
+    box.expandByPoint(point);
+    if (!isPedestal(mesh)) heroBox.expandByPoint(point);
+    if (bodyMeshes.has(mesh) && mesh.visible && mesh.material?.visible !== false) bodyBox.expandByPoint(point);
+  }
   if (heroBox.isEmpty()) heroBox.copy(box);
   // A hero whose body is not drawn (Io, a cloak: all of him is light) is framed with room for the
   // glow around him, not tight on the bare mesh inside it.
   const bodies = []; root.traverse((o) => { if (o.isMesh) bodies.push(o); });
   if (bodies.length && bodies.every((o) => o.material?.visible === false)) heroBox.expandByScalar(heroBox.getSize(new THREE.Vector3()).length() * 0.35);
+  if (bodyBox.isEmpty()) bodyBox.copy(heroBox);
+  const bodyCenter = bodyBox.getCenter(new THREE.Vector3());
+  const chestHeight = THREE.MathUtils.lerp(bodyBox.min.y, bodyBox.max.y, .64);
+  let nearest = Infinity;
+  for (const [name, bone] of Object.entries(bones)) {
+    if (!/^(?:spine|chest|pelvis)[_\d]*$/.test(name)) continue;
+    bone.getWorldPosition(point);
+    if (!bodyBox.containsPoint(point)) continue;
+    const distance = Math.abs(point.y - chestHeight);
+    if (distance < nearest) {
+      bodyCenter.x = point.x;
+      bodyCenter.z = point.z;
+      nearest = distance;
+    }
+  }
   // Props (Pudge's clown car, Largo's frogs): one copy per event, at the hero, shown while their
   // animation plays from the event's frame on, their own clip kept in step with the hero's time.
   // Added after the bounds, which are the hero's alone. (No prop of the game uses an attachment.)
@@ -610,7 +696,8 @@ async function buildHero(manifest, url, manager, time, light, textureScale = 1) 
     lastTime = now;
   };
   return {
-    turntable, lib, box, heroBox, live, get effects() { return effects; }, animations: list.map((x) => ({ ...x, loop: loops.has(x.name), duration: clips.get(x.name).duration })),
+    turntable, lib, box, heroBox, bodyCenter, live, get effects() { return effects; }, animations: list.map((x) => ({ ...x, loop: loops.has(x.name), duration: clips.get(x.name).duration })),
+    setPedestalVisible(visible) { if (loaded.pedestal) loaded.pedestal.scene.visible = visible; },
     play: (name) => start(name),
     // The clip playing: the animation's variant for what is worn.
     get playing() { return currentName; },

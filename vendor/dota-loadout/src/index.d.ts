@@ -6,11 +6,14 @@ export const DEFAULT_ASSETS: string;
 export interface ViewerOptions {
   /** true: drag anywhere turns the hero; 'hero': only a drag that starts on him; false: none. */
   controls?: boolean | 'hero';
+  interactionElement?: HTMLElement;
   /** What the wheel does. */
   wheel?: 'zoom' | 'turn' | false;
   /** 'hero': the hero with what fits of the pedestal; 'full': hero and pedestal whole. */
   framing?: 'hero' | 'full';
   pixelRatio?: number;
+  maxZoom?: number;
+  onZoom?(value: number): void;
   /** 1, or 0.5 (the default on phones and machines of 4 GB or less). */
   textureScale?: number;
   /** Bloom's strength (0.35), or false for none. */
@@ -62,6 +65,10 @@ export class HeroViewer {
   rotate(angle: number, options?: { relative?: boolean }): void;
   /** 0.6 to 3. */
   zoom(value: number): void;
+  setStudioLighting(enabled: boolean, fill: number): void;
+  setPedestalVisible(visible: boolean): void;
+  setPixelRatioLimit(limit: number): void;
+  setBloomStrength(amount: number): void;
   unload(): void;
   dispose(): void;
 }

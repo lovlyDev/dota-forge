@@ -1,0 +1,9 @@
+import '@fontsource/source-sans-3/latin-400.css';
+import '@fontsource/source-sans-3/latin-500.css';
+import '@fontsource/source-sans-3/latin-600.css';
+import '@fontsource/source-sans-3/latin-700.css';
+import '@fontsource/source-sans-3/cyrillic-400.css';
+import '@fontsource/source-sans-3/cyrillic-500.css';
+import '@fontsource/source-sans-3/cyrillic-600.css';
+import '@fontsource/source-sans-3/cyrillic-700.css';
+import './forge.css';

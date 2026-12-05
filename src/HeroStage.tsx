@@ -1,37 +1,63 @@
 import { ArrowArcLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowArcLeft';
 import { ArrowArcRightIcon } from '@phosphor-icons/react/dist/csr/ArrowArcRight';
+import { Button, Slider, IconButton, Separator, Switch } from './ui/Controls';
+import { LoadingIndicator, Popover } from './ui/Surfaces';
+import { animationLabel, animationGroup } from './media/animationLabel';
+import { SlidersHorizontalIcon } from '@phosphor-icons/react/dist/csr/SlidersHorizontal';
+import { SunIcon } from '@phosphor-icons/react/dist/csr/Sun';
 import { CameraIcon } from '@phosphor-icons/react/dist/csr/Camera';
+import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye';
 import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
 import { MagnifyingGlassPlusIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlassPlus';
 import { PauseIcon } from '@phosphor-icons/react/dist/csr/Pause';
 import { PlayIcon } from '@phosphor-icons/react/dist/csr/Play';
 import { StarIcon } from '@phosphor-icons/react/dist/csr/Star';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
+import { SidebarSimpleIcon } from '@phosphor-icons/react/dist/csr/SidebarSimple';
 import { useEffect, useRef, useState } from 'react';
 import { useLang } from './i18n';
 import type { RosterHero, useForge } from './useForge';
 import { Attribute } from './Roster';
 import { ForgeSelect } from './ForgeSelect';
-import { sharedOutfit } from './library';
+import { sharedOutfit, useStored } from './library';
 
-export function HeroStage({ f, hero, rosterOpen, favorite, onFavorite, onOpenRoster, onRetry, setStatus }: {
-  f: ReturnType<typeof useForge>; hero?: RosterHero; rosterOpen: boolean; favorite: boolean;
-  onFavorite(): void; onOpenRoster(): void; onRetry(address?: string): void; setStatus(text: string): void;
+export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, onFavorite, onOpenRoster, onOpenArmory, onRetry, setStatus }: {
+  f: ReturnType<typeof useForge>; hero?: RosterHero; rosterOpen: boolean; armoryOpen: boolean; favorite: boolean;
+  onFavorite(): void; onOpenRoster(): void; onOpenArmory(): void; onRetry(address?: string): void; setStatus(text: string): void;
 }) {
   const { t } = useLang();
   const copy = (ru: string, en: string) => t({ ru, en });
+  const groups = new Map<string,typeof f.animations>();
+  const clipNames = new Set(f.animations.map(clip => clip.name.toLowerCase()));
+  for (const clip of f.animations) {
+    const group = animationGroup(clip.name,copy);
+    if (!groups.has(group)) groups.set(group,[]);
+    groups.get(group)!.push(clip);
+  }
   const stage = useRef<HTMLElement>(null);
   const [cinematic, setCinematic] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [background, setBackground] = useState('mist');
+  const [studio, setStudio] = useStored<boolean>('studioLighting', true);
+  const [pedestal, setPedestal] = useStored<boolean>('showPedestal', false);
+  const [controls, setControls] = useState(true);
+  const [background, setBackground] = useState(() => {
+    try { return localStorage.getItem('forge.backdrop') || 'studio'; }
+    catch { return 'studio'; }
+  });
+  useEffect(() => {
+    if (background === 'custom') return;
+    try { localStorage.setItem('forge.backdrop',background); } catch { /* session-only backdrop */ }
+  },[background]);
   const [customBackground, setCustomBackground] = useState('');
+  const uploadVersion = useRef(0);
   const backgroundInput = useRef<HTMLInputElement>(null);
-  useEffect(() => { setZoom(1); f.zoom(1); }, [f.hero]);
+  useEffect(() => { f.studioLighting(studio); }, [studio]);
+  useEffect(() => { f.showPedestal(pedestal); }, [pedestal]);
 
   useEffect(() => () => { if (customBackground) URL.revokeObjectURL(customBackground); }, [customBackground]);
 
   async function loadBackground(file?: File) {
     if (!file) return;
+    const version = ++uploadVersion.current;
     if (!/^image\/(png|jpeg|webp|gif|avif)$/.test(file.type) || file.size > 15 * 1024 * 1024) {
       setStatus(copy('Выберите PNG, JPG, WebP, GIF или AVIF до 15 МБ', 'Choose a PNG, JPG, WebP, GIF or AVIF up to 15 MB'));
       return;
@@ -41,6 +67,7 @@ export function HeroStage({ f, hero, rosterOpen, favorite, onFavorite, onOpenRos
       const picture = new Image();
       picture.src = url;
       await picture.decode();
+      if (version !== uploadVersion.current) { URL.revokeObjectURL(url); return; }
       setCustomBackground(url);
       setBackground('custom');
       setStatus('');
@@ -72,56 +99,90 @@ export function HeroStage({ f, hero, rosterOpen, favorite, onFavorite, onOpenRos
   }
 
   return (
-      <section ref={stage} className={'df-stage' + (cinematic ? ' df-cinematic' : '')} aria-label={copy('3D-сцена', '3D stage')}>
+      <section ref={stage} data-background={background} data-controls={controls && !cinematic} className={'df-stage' + (cinematic ? ' df-cinematic' : '')} aria-label={copy('3D-сцена', '3D stage')}
+        onCopy={event => event.preventDefault()} onDragStart={event => event.preventDefault()}>
+        <div className="df-stage-light" aria-hidden="true" />
+        {background === 'custom' && customBackground && <img className="df-custom-background" src={customBackground} alt="" />}
         <header className="df-stage-head">
-          <div className="df-hero-heading">
-            {hero && <Attribute id={hero.attribute} />}
-            <h1>{hero ? t(hero.name) : 'Juggernaut'}</h1>
-            {hero && <button className="df-icon df-star" aria-pressed={favorite} aria-label={copy('Избранный герой', 'Favorite hero')} onClick={() => onFavorite()}><StarIcon aria-hidden="true" weight={favorite ? 'fill' : 'regular'} /></button>}
+          {!rosterOpen && !cinematic && <IconButton onClick={onOpenRoster} aria-label={copy('Развернуть героев', 'Expand heroes')}><UsersThreeIcon aria-hidden="true" /></IconButton>}
+          <div className="df-stage-title">
+            <div className="df-hero-heading">
+              {hero && <Attribute id={hero.attribute} />}
+              <h1>{hero ? t(hero.name) : copy('3D-сцена', '3D stage')}</h1>
+              {hero && <IconButton className="df-icon df-star" aria-pressed={favorite} aria-label={copy('Избранный герой', 'Favorite hero')} onClick={onFavorite}><StarIcon aria-hidden="true" weight={favorite ? 'fill' : 'regular'} /></IconButton>}
+            </div>
+            {!cinematic && f.previewing && <p className="df-preview" role="status">{copy('Предпросмотр предмета', 'Item preview')}</p>}
+            {!cinematic && !f.previewing && f.limitedOutfit && <p className="df-preview" role="status">{copy('Часть ресурсов сборки недоступна в этой сцене', 'Some loadout assets are unavailable in this scene')}</p>}
           </div>
           <div className="df-stage-actions">
-            {!rosterOpen && !cinematic && <button className="df-action" onClick={() => onOpenRoster()}><UsersThreeIcon aria-hidden="true" />{copy('Герои', 'Heroes')}</button>}
-            <button className="df-action" onClick={() => void cinemode()} aria-pressed={cinematic}><CameraIcon aria-hidden="true" />{cinematic ? copy('Выйти', 'Exit') : 'Cinematic'}</button>
+            {!armoryOpen && !cinematic && <IconButton onClick={onOpenArmory} aria-label={copy('Развернуть правую панель', 'Expand right panel')}><SidebarSimpleIcon aria-hidden="true" className="df-flip" /></IconButton>}
+            {!cinematic && <IconButton aria-label={copy('Управление сценой','Scene controls')} aria-pressed={controls} onClick={() => setControls(!controls)}><SlidersHorizontalIcon aria-hidden="true"/></IconButton>}
+            <button className="df-action df-cinema-trigger" onClick={() => void cinemode()} aria-pressed={cinematic}
+              aria-label={cinematic ? copy('Выйти из кинорежима', 'Exit cinematic mode') : 'Cinematic mode'} title={cinematic ? copy('Выйти из кинорежима', 'Exit cinematic mode') : 'Cinematic mode'}>
+              <EyeIcon aria-hidden="true" /><span>{cinematic ? copy('Выйти', 'Exit') : 'Cinematic'}</span>
+            </button>
           </div>
         </header>
-        <div className="df-viewport" data-background={background}>
-          <div className="df-stage-light" aria-hidden="true" />
-          {background === 'custom' && customBackground && <img className="df-custom-background" src={customBackground} alt="" />}
+        <div className="df-viewport">
           <canvas ref={f.canvas} aria-label={copy('Модель героя. Перетяните для поворота', 'Hero model. Drag to rotate')} />
+          <div ref={f.sceneInteraction} className="df-scene-interaction" aria-hidden="true" />
           {!f.ready && <div className="df-scene-status" role="status">
             {f.error === 'scene' ? <>
-              <p>{copy('Сцена недоступна. Проверьте WebGL и интернет.', 'Scene unavailable. Check WebGL and your connection.')}</p>
-              <button onClick={() => { const saved = sharedOutfit(location.hash); onRetry(saved?.hero === f.hero ? saved.address : undefined); }}>{copy('Повторить', 'Retry')}</button>
-            </> : <p>{f.rosterError ? copy('Каталог недоступен', 'Catalog unavailable') : copy('Загрузка модели…', 'Loading model…')}{f.progress !== undefined && ' ' + f.progress + '%'}</p>}
+              <p>{copy('Сцена недоступна. Проверьте подключение к интернету и поддержку WebGL.', 'Scene unavailable. Check your internet connection and WebGL support.')}</p>
+              <Button onClick={() => { const saved = sharedOutfit(location.hash); onRetry(saved?.hero === f.hero ? saved.address : undefined); }}>{copy('Повторить', 'Retry')}</Button>
+            </> : <LoadingIndicator>{f.rosterError ? copy('Каталог недоступен', 'Catalog unavailable') : copy('Загрузка модели…', 'Loading model…')}</LoadingIndicator>}
           </div>}
-          {f.previewing && <p className="df-preview" role="status">{copy('Предпросмотр предмета', 'Item preview')}</p>}
         </div>
-        <div className="df-camera">
-          <button className="df-icon" disabled={!f.ready} aria-label={copy('Повернуть влево', 'Rotate left')} onClick={() => f.rotate(-Math.PI / 6)}><ArrowArcLeftIcon aria-hidden="true" weight="bold" /></button>
-          <button className="df-icon" disabled={!f.ready} aria-label={copy('Повернуть вправо', 'Rotate right')} onClick={() => f.rotate(Math.PI / 6)}><ArrowArcRightIcon aria-hidden="true" weight="bold" /></button>
-          <label className="df-zoom"><MagnifyingGlassPlusIcon aria-hidden="true" weight="bold" /><input type="range" min=".6" max="2.4" step=".1" value={zoom} disabled={!f.ready} aria-label={copy('Масштаб героя', 'Hero zoom')}
-            onChange={e => { const value = Number(e.target.value); setZoom(value); f.zoom(value); }} /></label>
+        <div className="df-camera" data-geometry="console">
+          <div className="p-console-group" role="group" aria-label={copy('Камера','Camera')}>
+          <IconButton disabled={!f.ready} aria-label={copy('Повернуть влево', 'Rotate left')} onClick={() => f.rotate(-Math.PI / 6)}><ArrowArcLeftIcon aria-hidden="true" /></IconButton>
+          <IconButton disabled={!f.ready} aria-label={copy('Повернуть вправо', 'Rotate right')} onClick={() => f.rotate(Math.PI / 6)}><ArrowArcRightIcon aria-hidden="true" /></IconButton>
+          <label className="df-zoom"><MagnifyingGlassPlusIcon aria-hidden="true" weight="bold" /><Slider min=".6" max="2.4" step=".01" value={f.zoomLevel} disabled={!f.ready} aria-label={copy('Масштаб героя', 'Hero zoom')}
+            onChange={e => f.zoom(Number(e.target.value))} /></label>
           <ForgeSelect icon={CameraIcon} aria-label={copy('Камера', 'Camera')} value="" disabled={!f.ready} onChange={e => {
-            if (!e.target.value) return; f.camera(Number(e.target.value)); setZoom(1); f.zoom(1);
+            if (!e.target.value) return; f.camera(Number(e.target.value));
           }}>
             <option value="">{copy('Камера', 'Camera')}</option>
             <option value="0">{copy('Спереди', 'Front')}</option><option value="1.5708">{copy('Сбоку', 'Side')}</option><option value="3.1416">{copy('Сзади', 'Back')}</option>
           </ForgeSelect>
-          <ForgeSelect icon={PlayIcon} aria-label={copy('Анимация', 'Animation')} disabled={!f.ready || f.busy}
+          </div>
+          <Separator />
+          <div className="p-console-group" role="group" aria-label={copy('Движение','Motion')}>
+          <ForgeSelect searchLabel={copy('Поиск анимации','Find animation')} icon={PlayIcon} aria-label={copy('Анимация', 'Animation')} disabled={!f.ready || f.busy}
             value={f.animations.some(a => a.name === f.animation) ? f.animation : ''} onChange={e => f.play(e.target.value)}>
             <option value="">{copy('Анимация', 'Animation')}</option>
-            {f.animations.map(a => <option key={a.name} value={a.name}>{a.name.replaceAll('_', ' ')}</option>)}
+            {[...groups].flatMap(([group, clips]) => clips.map(({name}) => {
+              const label = animationLabel(name, copy);
+              const alternate = /_anim$/i.test(name) && clipNames.has(name.toLowerCase().slice(0, -5));
+              return <option data-group={group} key={name} value={name}
+                data-trigger={label === name ? copy('Техническая анимация', 'Technical animation') : undefined}>
+                {label + (alternate && label !== name ? copy(' · вариант', ' · variant') : '')}
+              </option>;
+            }))}
           </ForgeSelect>
-          <button className="df-icon" disabled={!f.ready} aria-pressed={f.paused} aria-label={f.paused ? copy('Продолжить', 'Resume') : copy('Пауза', 'Pause')} onClick={f.togglePause}>{f.paused ? <PlayIcon aria-hidden="true" weight="fill" /> : <PauseIcon aria-hidden="true" weight="fill" />}</button>
+          <IconButton disabled={!f.ready} aria-pressed={f.paused} aria-label={f.paused ? copy('Продолжить', 'Resume') : copy('Пауза', 'Pause')} onClick={f.togglePause}>{f.paused ? <PlayIcon aria-hidden="true" weight="fill" /> : <PauseIcon aria-hidden="true" weight="fill" />}</IconButton>
+          </div>
+          <Separator />
+          <div className="p-console-group" role="group" aria-label={copy('Окружение','Environment')}>
           <ForgeSelect icon={ImageIcon} aria-label={copy('Фон сцены', 'Scene backdrop')} value={background} onChange={e => {
             if (e.target.value === 'upload') backgroundInput.current?.click();
-            else setBackground(e.target.value);
+            else { uploadVersion.current++; setBackground(e.target.value); }
           }}>
+            <option value="studio">{copy('Студия','Studio')}</option>
+            <option value="studio-classic">{copy('Студия с фоном','Studio backdrop')}</option>
+            <option value="forge">{copy('Каменная кузница','Stone forge')}</option><option value="radiant">{copy('Храм Света','Radiant temple')}</option>
+            <option value="dire">{copy('Зал Тьмы','Dire hall')}</option><option value="rim">{copy('Тёмная арена','Dark arena')}</option>
             <option value="mist">{copy('Дымка', 'Mist')}</option><option value="cold">{copy('Холодный', 'Cold')}</option><option value="neutral">{copy('Нейтральный', 'Neutral')}</option>
+            <option value="sanctuary">{copy('Каменное святилище','Stone sanctuary')}</option>
             <option value="vault">{copy('Кузница', 'Forge vault')}</option>
             {customBackground && <option value="custom">{copy('Мой фон', 'My backdrop')}</option>}
             <option value="upload">{copy('Загрузить свой фон…', 'Upload a backdrop…')}</option>
           </ForgeSelect>
+          <Popover label={copy('Освещение и подставка','Lighting and pedestal')} icon={<SunIcon aria-hidden="true"/>}>
+            <Switch checked={studio} onChange={event => setStudio(event.target.checked)}>{copy('Студийный свет', 'Studio lighting')}</Switch>
+            <Switch checked={pedestal} onChange={event => setPedestal(event.target.checked)}>{copy('Показывать подставку', 'Show pedestal')}</Switch>
+          </Popover>
+          </div>
           <input ref={backgroundInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden onChange={e => {
             void loadBackground(e.currentTarget.files?.[0]); e.currentTarget.value = '';
           }} />

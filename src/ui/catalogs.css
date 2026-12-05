@@ -1,0 +1,210 @@
+.df-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  background: var(--sidebar);
+  overflow: hidden;
+}
+.df-pane-head { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; min-height: 2rem; }
+.p-section-title { display: grid; flex: 1; min-width: 0; }
+.p-section-title h2 { font-size: 1.125rem; line-height: 1.15; font-weight: 650; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.p-section-title span { margin-top: .2rem; color: var(--secondary); font-size: .8125rem; overflow-wrap: anywhere; }
+.p-count { margin-top: .1rem; color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.df-pane-head .df-icon { width: 1.7rem; min-width: 1.7rem; min-height: 1.7rem; margin-top: -.25rem; margin-right: -.2rem; }
+
+.df-roster-controls { display: grid; gap: var(--space-2); }
+.df-attributes { display: flex; gap: var(--space-1); }
+.df-attributes button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 1.875rem;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--secondary);
+  background: var(--surface);
+  font-size: .8125rem;
+  font-weight: 600;
+  transition: background-color var(--motion-fast) var(--motion-ease);
+}
+.df-attributes button:hover, .df-attributes button[aria-pressed=true] { color: var(--text); background: var(--hover); border-color: var(--active); }
+.attribute { display: block; width: 20px; height: 20px; object-fit: contain; flex: none; }
+.df-hero-heading .attribute { width: 22px; height: 22px; }
+
+.df-hero-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(30%, 4.875rem), 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: var(--space-2);
+  margin: 0 -.25rem -.25rem;
+  padding: .25rem;
+}
+.df-portrait {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  aspect-ratio: 1.32;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0;
+  text-align: left;
+}
+.df-portrait img { position: absolute; inset: 0; object-fit: cover; object-position: center 33%; width: 100%; height: 100%; }
+.df-portrait > span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: .65rem .25rem .25rem;
+  background: linear-gradient(transparent, #09090bf5 66%);
+  font-size: .71875rem;
+  font-weight: 650;
+  line-height: 1.08;
+  letter-spacing: -.015em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.df-portrait > span[data-single=true] { display: block; white-space: nowrap; }
+.df-portrait b { position: absolute; right: .2rem; top: .2rem; display: grid; place-items: center; width: 1.1rem; height: 1.1rem; background: #09090bbd; border-radius: var(--radius-sm); }
+.df-portrait b svg { width: .75rem; height: .75rem; }
+.df-portrait:hover:not(:disabled) { border-color: var(--muted); }
+.df-portrait[aria-pressed=true] { border-color: var(--accent); }
+.df-portrait[aria-pressed=true]::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: 4px; pointer-events: none; }
+
+.df-armory-layout, .df-armory-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; gap: var(--space-3); }
+.df-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18%, 4.3rem), 1fr));
+  grid-auto-rows: max-content;
+  gap: var(--space-1);
+  min-height: 0;
+  max-height: 13.5rem;
+  padding: .125rem;
+  margin: -.125rem;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.df-slots button { display: flex; flex-direction: column; position: relative; min-width: 0; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); padding: 0; overflow: hidden; }
+.df-slots button:hover { background: var(--hover); }
+.df-slots :is([aria-pressed=true], [data-preview=true]) { border-color: var(--muted); }
+.df-slots button[data-changed=true] { animation: df-equipped var(--motion-panel) var(--motion-ease); }
+@keyframes df-equipped { from { background: var(--active); } }
+.df-slot-picture { display: block; position: relative; flex: none; width: 100%; aspect-ratio: 1.9; background: var(--sidebar); }
+.df-slot-picture > :is(img, .df-slot-icon) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.df-slot-icon { display: grid; place-items: center; color: var(--secondary); }
+.df-slot-icon svg { width: 1.1rem; height: 1.1rem; }
+.df-slot-icon img { width: auto; height: auto; max-width: 75%; max-height: 85%; object-fit: contain; }
+.df-game-slot-glyph { width: 20px; height: 20px; background: currentColor; mask: var(--slot-image) center / contain no-repeat; }
+.df-game-slot-glyph[data-slot=courier] { --slot-image: url('/dota-assets/slots/courier.png'); }
+.df-game-slot-glyph[data-slot=ward] { --slot-image: url('/dota-assets/slots/ward.png'); }
+.df-slots button[aria-pressed=true] .df-slot-icon { color: var(--accent); }
+.df-slots small { display: grid; flex: 1; place-items: center; width: 100%; min-height: 2.45em; padding: .18rem; font-size: .72rem; line-height: 1.1; text-align: center; overflow-wrap: anywhere; }
+.df-slots b { position: absolute; right: .25rem; top: .25rem; width: .28rem; height: .28rem; border-radius: 50%; background: var(--rarity, var(--accent)); }
+.df-armory-tabs { flex: none; border-bottom: 1px solid var(--border); gap: var(--space-4); }
+.df-armory-tabs .p-key { flex: 0 1 auto; position: relative; border-radius: var(--radius-sm) var(--radius-sm) 0 0; padding-inline: var(--space-1); white-space: nowrap; }
+.df-armory-tabs .p-key[aria-pressed=true] { background: none; }
+.df-armory-tabs .p-key[aria-pressed=true]::after { content: ''; position: absolute; inset: auto 0 -2px; height: 2px; background: var(--accent); }
+.df-armory-filters, .df-library-filters { display: flex; align-items: center; gap: var(--space-2); }
+.df-armory-filters .p-search, .df-library-filters .p-search { flex: 1 1 0; }
+.df-armory-filters > .df-select { flex: 0 1 8rem; max-width: 39%; }
+.df-armory-filters .df-icon { order: 2; border-color: var(--border); }
+.df-library-filters .df-select { flex: 0 1 8rem; max-width: 44%; }
+.df-variants { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.df-variants .df-select { flex: 1 1 8rem; }
+
+.df-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-width, 7.375rem)), 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: var(--space-2);
+  margin: 0 -.25rem -.25rem;
+  padding: .25rem;
+}
+.df-catalog-sets { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(8.5rem, var(--card-width))), 1fr)); }
+[data-rarity] { --rarity: #b0b0ba; }
+[data-rarity=uncommon] { --rarity: #adbed4; }
+[data-rarity=rare] { --rarity: #8dacf7; }
+[data-rarity=mythical] { --rarity: #bea2f2; }
+[data-rarity=legendary] { --rarity: #e49be5; }
+[data-rarity=immortal] { --rarity: #e6bb75; }
+[data-rarity=arcana] { --rarity: #adc981; }
+[data-rarity=ancient] { --rarity: #ec9993; }
+.df-gear {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  overflow: hidden;
+  transition: border-color var(--motion-fast) var(--motion-ease);
+}
+.df-gear:hover:not(:disabled) { border-color: var(--muted); }
+.df-gear[aria-pressed=true] { border-color: var(--accent); }
+.df-gear > img, .df-placeholder, .df-set-pictures { width: 100%; aspect-ratio: 1.55; background: #202024; }
+.df-gear > img { display: block; object-fit: contain; }
+.df-gear > .p-set-portrait { object-fit: cover; object-position: center; }
+.df-placeholder { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; color: var(--muted); }
+.df-placeholder img { width: 100%; height: 100%; object-fit: contain; }
+.df-placeholder svg { width: 1.5rem; height: 1.5rem; }
+.df-set-pictures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); overflow: hidden; gap: 1px; }
+.df-set-pictures[data-count="1"] { grid-template-columns: 1fr; }
+.df-set-pictures img { width: 100%; height: 100%; object-fit: contain; background: var(--surface); }
+.df-card-caption { display: grid; align-self: stretch; grid-template-rows: 1fr auto; gap: .25rem; padding: .45rem var(--space-2); }
+.df-card-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; align-self: start; overflow: hidden; font-size: .8125rem; line-height: 1.15; font-weight: 600; overflow-wrap: anywhere; }
+.df-card-rarity { display: flex; align-items: center; gap: .3125rem; color: var(--rarity, var(--secondary)); font-size: .6875rem; line-height: 1; }
+.df-card-rarity::before { content: ''; width: .28rem; height: .28rem; border-radius: 50%; background: currentColor; }
+.df-check, .df-pieces, .p-card-meta { position: absolute; top: .3rem; padding: .2rem .3rem; border-radius: .25rem; background: #121214e8; color: var(--text); font-size: .6875rem; line-height: 1; }
+.df-check { right: .3rem; background: var(--accent); color: var(--background); }
+:is(.df-pieces, .p-card-meta) { left: .3rem; }
+.p-card-meta { display: flex; align-items: center; gap: .2rem; }
+.df-set-card .p-card-meta { display: none; }
+.df-empty, .df-more, .df-retry, .p-empty-state { grid-column: 1/-1; }
+.df-empty, .df-inline-status { color: var(--secondary); padding: var(--space-2) 0; font-size: .875rem; }
+.df-inline-status { color: var(--error); }
+
+.p-empty-state { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-3); text-align: center; }
+.p-empty-state .p-library-mark { width: 1.5rem; height: 1.5rem; color: var(--secondary); }
+.p-empty-state h3 { font-size: 1rem; font-weight: 650; }
+.p-empty-state p { max-width: 27ch; color: var(--secondary); font-size: .875rem; }
+.p-empty-state .df-action { margin-top: var(--space-2); }
+.df-builds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); align-content: start; gap: var(--space-3); padding: .25rem; margin: -.25rem; }
+.p-build-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.p-build-cover { display: grid; position: relative; width: 100%; min-height: 6rem; padding: 0; aspect-ratio: 1.7; overflow: hidden; border: 0; background: #222226; text-align: left; }
+.p-build-cover img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; }
+.p-build-cover span { display: grid; align-self: end; z-index: 1; width: 100%; padding: 1rem var(--space-3) var(--space-2); background: linear-gradient(transparent, #0b0b0dec 65%); overflow-wrap: anywhere; }
+.p-build-cover small { font-size: .75rem; color: var(--accent); }
+.p-build-cover:hover:not(:disabled) strong { text-decoration: underline; }
+.p-build-details { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; padding-inline: var(--space-2) var(--space-1); color: var(--secondary); font-size: .75rem; }
+.p-build-details .df-icon { margin-left: auto; }
+.p-build-items { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-2) var(--space-2); }
+.p-build-items img { width: 1.875rem; height: 1.25rem; object-fit: contain; border-radius: .25rem; background: var(--background); }
+
+@media (max-width: 1320px) {
+  .df-pane { padding: var(--space-3); }
+}
+@media (max-height: 620px) {
+  .df-pane { gap: var(--space-2); }
+  .df-armory-layout, .df-armory-content { gap: var(--space-2); }
+  .df-slots { display: flex; max-height: none; flex: none; }
+  .df-slots button { flex: 0 0 4.2rem; }
+}
+@media (min-width: 1800px) { .df-hero-list { grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); } }

@@ -1,64 +1,75 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Catalog, HeroViewer, Loadout, Worn } from 'dota-loadout';
+import type { HeroViewer, Loadout, Worn } from '../vendor/dota-loadout/src/index.js';
+import { forgeCatalog, loadoutUrl, type Catalog } from './media/forgeCatalog';
+import { valveRoster, type RosterHero } from './media/valveCatalog';
+import { parseForgeOutfit } from './library';
 
-export const assets = 'https://loadout.nyan.cafe/';
-export type RosterHero = Awaited<ReturnType<Loadout['heroes']>>[number] & { roles?: string[] };
+export type { RosterHero } from './media/valveCatalog';
+const pixelRatioLimits = {Performance: .9, Standard: 1.5, Cinematic: 2};
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(new URL(path, assets), { signal });
-  if (!response.ok) throw new Error(`Loadout: ${response.status}`);
-  return response.json();
-}
-
-export function useForge() {
+export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = 'Standard', studioFill = .7) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const sceneInteraction = useRef<HTMLDivElement>(null);
   const engine = useRef<Loadout | null>(null);
-  const parseAddress = useRef<typeof import('dota-loadout').parseLoadout | null>(null);
+  const alive = useRef(true);
+  const graphics = useRef({bloom, quality, studioFill, studio: true, pedestal: false});
   const pending = useRef(false);
+  const applyingWear = useRef(false);
+  const queuedWear = useRef(new Map<string, {id: number | null; style: number}>());
   const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const previewQueue = useRef(Promise.resolve());
   const previewSlot = useRef<string | null>(null);
-  const timeline = useRef({ entries: [] as string[], at: -1 });
-  const [historyPosition, setHistoryPosition] = useState({ undo: false, redo: false });
-  const [address, setAddress] = useState('');
-  const [previewing, setPreviewing] = useState(false);
+  const previewVersion = useRef(0);
+  const timeline = useRef({entries: [] as string[], at: -1});
   const [roster, setRoster] = useState<RosterHero[]>([]);
-  const [rosterAttempt, setRosterAttempt] = useState(0);
   const [rosterError, setRosterError] = useState(false);
+  const [rosterAttempt, setRosterAttempt] = useState(0);
   const [hero, setHero] = useState('juggernaut');
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [historyPosition, setHistoryPosition] = useState({undo: false, redo: false});
+  const [worn, setWorn] = useState<Loadout['worn']>({});
+  const [address, setAddress] = useState('');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'scene' | 'item'>();
-  const [progress, setProgress] = useState<number>();
-  const [worn, setWorn] = useState<Loadout['worn']>({});
-  const [cosmetics, setCosmetics] = useState<{
-    gems: Loadout['gems']; unusual: Loadout['unusual']; kinetic: Loadout['kinetic']; kinetics: Loadout['kinetics'];
-  }>({ gems: {}, unusual: {}, kinetic: {}, kinetics: [] });
-  const [palette, setPalette] = useState<Awaited<ReturnType<Loadout['gemColours']>>>([]);
+  const [previewing, setPreviewing] = useState(false);
   const [paused, setPaused] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [animation, setAnimation] = useState('');
   const [animations, setAnimations] = useState<HeroViewer['animations']>([]);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [error, setError] = useState<'scene' | 'item'>();
+  const [limitedOutfit, setLimitedOutfit] = useState(false);
+
+  useEffect(() => {
+    Object.assign(graphics.current, {bloom, quality, studioFill});
+    const viewer = engine.current?.viewer;
+    viewer?.setBloomStrength(bloom);
+    viewer?.setPixelRatioLimit(pixelRatioLimits[quality]);
+    viewer?.setStudioLighting(graphics.current.studio, studioFill);
+  }, [bloom, quality, studioFill]);
 
   useEffect(() => {
     const request = new AbortController();
-    getJson<{ heroes: RosterHero[] }>('heroes/index.json', request.signal).then(result => {
+    valveRoster(request.signal).then(result => {
       if (!request.signal.aborted) setRoster(result.heroes);
     }).catch(() => { if (!request.signal.aborted) setRosterError(true); });
     return () => request.abort();
   }, [rosterAttempt]);
 
-  useEffect(() => () => {
-    clearTimeout(previewTimer.current);
-    engine.current?.viewer.dispose();
-    engine.current = null;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      clearTimeout(previewTimer.current);
+      previewVersion.current++;
+      engine.current?.viewer.dispose();
+      engine.current = null;
+    };
   }, []);
 
   function sync(look: Loadout, record = true) {
-    setWorn({ ...look.worn });
-    setCosmetics({ gems: { ...look.gems }, unusual: { ...look.unusual }, kinetic: { ...look.kinetic }, kinetics: [...look.kinetics] });
-    setAnimations([...look.viewer.animations]);
     const next = look.address;
+    setWorn({...look.worn});
+    setAnimations([...look.viewer.animations]);
     setAddress(next);
     history.replaceState(null, '', next);
     const h = timeline.current;
@@ -66,107 +77,120 @@ export function useForge() {
       h.entries = [...h.entries.slice(0, h.at + 1), next].slice(-60);
       h.at = h.entries.length - 1;
     }
-    setHistoryPosition({ undo: h.at > 0, redo: h.at < h.entries.length - 1 });
+    setHistoryPosition({undo: h.at > 0, redo: h.at < h.entries.length - 1});
   }
 
-  async function restorePreview() {
+  function restorePreview() {
     clearTimeout(previewTimer.current);
+    previewVersion.current++;
     previewQueue.current = previewQueue.current.then(async () => {
-      const look = engine.current;
       const slot = previewSlot.current;
-      if (!look || !slot) return;
+      const look = engine.current;
+      if (!slot || !look) return;
       previewSlot.current = null;
       const item = look.worn[slot];
       await look.wear(slot, item?.[0] ?? null, item?.[1]);
     }).catch(() => setError('item')).finally(() => setPreviewing(false));
-    await previewQueue.current;
+    return previewQueue.current;
   }
 
   function preview(slot: string, id: number, style = 0) {
     void restorePreview();
-    if (!ready || pending.current) return;
-    const current = worn[slot];
-    if (current?.[0] === id || catalog?.items[id]?.styles[style]?.form ||
-      (current && catalog?.items[current[0]]?.styles[current[1]]?.form)) return;
+    if (!ready || pending.current || !catalog?.items[id]?.styles[style]) return;
+    const item = worn[slot];
+    if (item?.[0] === id || catalog.items[id].styles[style].actor ||
+      (item && catalog.items[item[0]]?.styles[item[1]]?.actor)) return;
+    const version = previewVersion.current;
     previewTimer.current = setTimeout(() => {
       previewQueue.current = previewQueue.current.then(async () => {
         const look = engine.current;
-        if (!look || pending.current) return;
+        if (!look || pending.current || version !== previewVersion.current) return;
         previewSlot.current = slot;
-        setPreviewing(true);
-        await look.viewer.wear(slot, `${assets}items/${id}/`, style);
+        await look.viewer.wear(slot, id, style);
+        if (version === previewVersion.current) setPreviewing(true);
       }).catch(() => { void restorePreview(); });
     }, 170);
   }
 
   async function show(id: string, outfit?: Worn | string, record = true) {
-    if (pending.current) return;
+    if (pending.current) return false;
     pending.current = true;
-    if (id !== hero) {
-      setCatalog(null);
-    }
     setHero(id);
-    setReady(false);
     setBusy(true);
-    setProgress(undefined);
+    setReady(false);
     setError(undefined);
+    setLimitedOutfit(false);
     setAnimation('');
     try {
       await restorePreview();
       if (!engine.current) {
-        const { HeroViewer, Loadout, parseLoadout } = await import('dota-loadout');
-        if (!canvas.current) return;
-        parseAddress.current = parseLoadout;
+        const {HeroViewer, Loadout} = await import('../vendor/dota-loadout/src/index.js');
+        if (!canvas.current || !alive.current) return false;
+        const settings = graphics.current;
+        const assets = loadoutUrl('');
         const viewer = new HeroViewer(canvas.current, {
-          assets, controls: true, wheel: false, framing: 'hero', pixelRatio: Math.min(devicePixelRatio, 1.5),
-          onProgress: (loaded, total) => setProgress(total > 0 ? Math.min(100, Math.round(100 * loaded / total)) : undefined),
-          onAnimation: setAnimation,
+          assets, controls: true, interactionElement: sceneInteraction.current ?? canvas.current, wheel: 'zoom', framing: 'hero', maxZoom: 2.4,
+          pixelRatio: Math.min(devicePixelRatio, pixelRatioLimits[settings.quality]), bloom: settings.bloom,
+          onAnimation: setAnimation, onZoom: setZoomLevel,
         });
-        engine.current = new Loadout(viewer, { assets });
-        void engine.current.gemColours().then(setPalette).catch(() => {});
+        viewer.setStudioLighting(settings.studio, settings.studioFill);
+        viewer.setPedestalVisible(settings.pedestal);
+        engine.current = new Loadout(viewer, {assets});
       }
       const look = engine.current;
-      await (typeof outfit === 'string' ? look.show(outfit) : look.show(id, outfit));
-      if (look.catalog) {
-        const pets = await look.couriers();
-        const augmented = { ...look.catalog, slots: [...look.catalog.slots], items: { ...look.catalog.items } };
-        for (const [name, text, entries] of [
-          ['courier', { ru: 'Курьер', en: 'Courier' }, pets.couriers],
-          ['ward', { ru: 'Вард', en: 'Ward' }, pets.wards],
-        ] as const) {
-          if (!entries.length) continue;
-          augmented.slots.push({ name, text, items: entries.map(entry => entry.id) });
-          for (const entry of entries) augmented.items[entry.id] = { ...entry, slot: name };
-        }
-        setCatalog(augmented);
-      }
+      const old = typeof outfit === 'string' ? parseForgeOutfit(outfit) : undefined;
+      await (old ? look.show(id, old.worn, old) : look.show(id, typeof outfit === 'string' ? undefined : outfit));
+      if (!alive.current || engine.current !== look || !look.catalog) return false;
+      setCatalog(forgeCatalog(look.catalog, await look.couriers()));
+      setLimitedOutfit(!!old && Object.values(old.worn).some(([item]) => item > 0 && !Object.values(look.worn).some(wear => wear?.[0] === item)));
       look.viewer.paused = paused;
       sync(look, record);
       setReady(true);
       return true;
-    } catch {
+    } catch (reason) {
+      console.warn('Dota Forge could not load ' + id, reason);
       setError('scene');
+      return false;
     } finally {
       pending.current = false;
       setBusy(false);
-      setProgress(undefined);
     }
   }
 
-  async function updateItem(apply: (look: Loadout) => void | Promise<void>, record = true) {
-    const look = engine.current;
-    if (!look || pending.current || !ready) return;
+  async function wear(slot: string, id: number | null, style = 0) {
+    if (!ready || !engine.current || (pending.current && !applyingWear.current)) return;
+    queuedWear.current.set(slot, {id, style});
+    if (applyingWear.current) return;
+    applyingWear.current = true;
     pending.current = true;
     setBusy(true);
     setError(undefined);
+    let before = '';
     try {
-      await restorePreview();
-      await apply(look);
-      sync(look, record);
-      return true;
-    } catch {
+      while (queuedWear.current.size) {
+        const [name, choice] = queuedWear.current.entries().next().value!;
+        queuedWear.current.delete(name);
+        const look = engine.current;
+        if (!look) break;
+        await restorePreview();
+        before = look.address;
+        await look.wear(name, choice.id, choice.style);
+        if (name === 'taunt' && choice.id !== null) {
+          const clip = look.viewer.animations.find(value => /taunt/i.test(value.activity) || /^taunt/i.test(value.name));
+          if (clip) look.viewer.play(clip.name);
+        }
+        sync(look);
+      }
+    } catch (reason) {
+      const active = engine.current;
+      if (before && active) {
+        await active.show(before).then(() => sync(active, false)).catch(() => {});
+      }
+      console.warn('Dota Forge could not equip item', reason);
       setError('item');
     } finally {
+      queuedWear.current.clear();
+      applyingWear.current = false;
       pending.current = false;
       setBusy(false);
     }
@@ -174,54 +198,37 @@ export function useForge() {
 
   async function stepHistory(delta: -1 | 1) {
     const h = timeline.current;
-    const from = h.at;
-    const index = from + delta;
-    const next = h.entries[index];
-    if (pending.current || !next) return;
-    const targetHero = next.slice(1).split('/')[0];
-    const parseLoadout = parseAddress.current;
-    if (targetHero === hero && parseLoadout) {
-      const target = parseLoadout(next);
-      const previous = parseLoadout(h.entries[from]);
-      const changed = [...new Set([...Object.keys(previous.worn), ...Object.keys(target.worn)])].filter(slot =>
-        previous.worn[slot]?.[0] !== target.worn[slot]?.[0] || previous.worn[slot]?.[1] !== target.worn[slot]?.[1] ||
-        previous.gems[slot] !== target.gems[slot] || previous.kinetic[slot] !== target.kinetic[slot] ||
-        previous.unusual[slot] !== target.unusual[slot]);
-      if (changed.length === 1) {
-        const [slot] = changed;
-        const item = target.worn[slot];
-        h.at = index;
-        if (!await updateItem(async look => {
-          await look.wear(slot, item?.[0] ?? null, item?.[1]);
-          if (!item || slot === 'courier' || slot === 'ward') return;
-          if (previous.gems[slot] || target.gems[slot]) await look.gem(slot, target.gems[slot] ?? null);
-          if (previous.kinetic[slot] || target.kinetic[slot]) look.kineticGem(slot, target.kinetic[slot] ?? null);
-          if (previous.unusual[slot] || target.unusual[slot]) look.unusualEffect(slot, target.unusual[slot] ?? null);
-        }, false)) h.at = from;
-        return;
-      }
-    }
+    const source = h.at;
+    const index = source + delta;
+    const value = h.entries[index];
+    const target = value && parseForgeOutfit(value);
+    if (pending.current || !target) return;
     h.at = index;
-    if (!await show(targetHero, next, false)) h.at = from;
-  }
-
-  function togglePause() {
-    if (!engine.current) return;
-    engine.current.viewer.paused = !paused;
-    setPaused(!paused);
+    if (!await show(target.hero, value, false)) h.at = source;
   }
 
   return {
-    canvas, roster, rosterError, retryRoster: () => { setRosterError(false); setRosterAttempt(n => n + 1); },
-    hero, catalog, ready, busy, error, progress, worn, paused, animation, animations,
-    show, cosmetics, palette, togglePause, address, historyPosition, stepHistory, preview, restorePreview, previewing,
-    wear: (slot: string, id: number | null, style?: number) => updateItem(look => look.wear(slot, id, style)),
-    gem: (slot: string, key: string | null) => updateItem(look => look.gem(slot, key)),
-    unusual: (slot: string, id: number | null) => updateItem(look => look.unusualEffect(slot, id)),
-    kinetic: (slot: string, id: number | null) => updateItem(look => look.kineticGem(slot, id)),
+    canvas, sceneInteraction, roster, rosterError, retryRoster: () => {setRosterError(false); setRosterAttempt(n => n + 1);},
+    hero, catalog, ready, busy, error, limitedOutfit, worn, paused, animation, animations,
+    show, address, historyPosition, stepHistory, preview, restorePreview, previewing,
+    wear, acceptingWear: !busy || applyingWear.current,
+    togglePause: () => {
+      if (!engine.current) return;
+      engine.current.viewer.paused = !paused;
+      setPaused(!paused);
+    },
     play: (name: string) => { if (name) engine.current?.viewer.play(name); },
-    rotate: (angle: number) => engine.current?.viewer.rotate(angle, { relative: true }),
+    rotate: (angle: number) => engine.current?.viewer.rotate(angle, {relative: true}),
     camera: (angle: number) => engine.current?.viewer.rotate(angle),
+    zoomLevel,
     zoom: (value: number) => engine.current?.viewer.zoom(value),
+    studioLighting: (enabled: boolean) => {
+      graphics.current.studio = enabled;
+      engine.current?.viewer.setStudioLighting(enabled, graphics.current.studioFill);
+    },
+    showPedestal: (visible: boolean) => {
+      graphics.current.pedestal = visible;
+      engine.current?.viewer.setPedestalVisible(visible);
+    },
   };
 }
