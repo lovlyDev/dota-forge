@@ -2,6 +2,7 @@ import { Children, Fragment, isValidElement, useEffect, useId, useRef, useState,
 import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
 import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import type { Icon } from '@phosphor-icons/react';
+import { positionPopover } from './anchorPopover';
 
 type OptionProps = { value: string | number; children: ReactNode; disabled?: boolean; 'data-group'?: string; 'data-trigger'?: string };
 type Props = {
@@ -45,18 +46,10 @@ export function Select({ value, children, onChange, disabled, searchLabel, class
 
   function show(last = false) {
     const source = trigger.current;
-    const rect = source?.getBoundingClientRect();
     const box = popup.current;
-    if (!rect || !box || disabled) return;
+    if (!source || !box || disabled) return;
     if (box.matches(':popover-open')) { close(); return; }
-    const above = innerHeight - rect.bottom < 190 && rect.top > innerHeight - rect.bottom;
-    const width = Math.min(innerWidth - 16, Math.max(rect.width, searchLabel ? 17 * parseFloat(getComputedStyle(document.documentElement).fontSize) : 176));
-    box.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + 'px';
-    box.style.width = width + 'px';
-    box.style.top = above ? 'auto' : rect.bottom + 'px';
-    box.style.bottom = above ? innerHeight - rect.top + 'px' : 'auto';
-    box.style.maxHeight = Math.min(290, (above ? rect.top : innerHeight - rect.bottom) - 12) + 'px';
-    box.dataset.above = String(above);
+    positionPopover(box, source, searchLabel ? 17 * parseFloat(getComputedStyle(document.documentElement).fontSize) : 176, 290);
     setQuery('');
     box.showPopover({source: source ?? undefined});
     const eligible = buttons();
