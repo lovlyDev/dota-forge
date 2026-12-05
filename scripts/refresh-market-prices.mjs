@@ -23,7 +23,8 @@ const providers = {
       return Object.entries(data.items).map(([id, row]) => [
         row.market_hash_name,
         scaled(row.price),
-        /^\d+_\d+$/.test(id) && row.market_hash_name ? `/en/item/${id.replace('_', '-')}-${encodeURIComponent(row.market_hash_name)}` : '',
+        /^\d+_\d+$/.test(id) && row.market_hash_name
+          ? `/en/item/${id.replace('_', '-')}-${encodeURIComponent(row.market_hash_name.replace(/ /g, '+'))}` : '',
       ]);
     },
   },
