@@ -23,7 +23,7 @@ npm run dev
 
 Open the local address printed by Vite. To use a compatible asset mirror, set `VITE_LOADOUT_ASSETS` before starting Vite or building the site.
 
-Run `npm run prices:refresh` to populate the Prices tab locally. GitHub Actions refreshes the published snapshots hourly.
+The Prices tab calls the local `/api/prices` route during development and preview. It fetches marketplace prices and exchange rates on demand. To run it as a separate server, use `npm run prices:api` (defaults to `127.0.0.1:8787`). A static deployment can target a hosted API by setting `VITE_MARKET_API_URL` to the full `/api/prices` URL before building.
 
 ## Build and test
 

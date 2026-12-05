@@ -6,11 +6,15 @@ import { parseForgeOutfit } from './library';
 
 export type { RosterHero } from './media/valveCatalog';
 const pixelRatioLimits = {Performance: .9, Standard: 1.5, Cinematic: 2};
+type Pets = Awaited<ReturnType<Loadout['couriers']>>;
 
-export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = 'Standard', studioFill = .7) {
+export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = 'Standard', studioFill = .7, sceneVisible = true) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const sceneInteraction = useRef<HTMLDivElement>(null);
   const engine = useRef<Loadout | null>(null);
+  const pets = useRef<Pets | null>(null);
+  const petsRequest = useRef<Promise<Pets> | null>(null);
+  const renderScene = useRef(sceneVisible);
   const alive = useRef(true);
   const graphics = useRef({bloom, quality, studioFill, studio: true, pedestal: false});
   const pending = useRef(false);
@@ -47,6 +51,11 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
     viewer?.setPixelRatioLimit(pixelRatioLimits[quality]);
     viewer?.setStudioLighting(graphics.current.studio, studioFill);
   }, [bloom, quality, studioFill]);
+
+  useEffect(() => {
+    renderScene.current = sceneVisible;
+    if (engine.current) engine.current.viewer.renderEnabled = sceneVisible;
+  }, [sceneVisible]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -137,13 +146,24 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
         });
         viewer.setStudioLighting(settings.studio, settings.studioFill);
         viewer.setPedestalVisible(settings.pedestal);
+        viewer.renderEnabled = renderScene.current;
         engine.current = new Loadout(viewer, {assets});
       }
       const look = engine.current;
+      const request = petsRequest.current ??= look.couriers().then(data => {
+        pets.current = data;
+        return data;
+      });
       const old = typeof outfit === 'string' ? parseForgeOutfit(outfit) : undefined;
       await (old ? look.show(id, old.worn, old) : look.show(id, typeof outfit === 'string' ? undefined : outfit));
       if (!alive.current || engine.current !== look || !look.catalog) return false;
-      setCatalog(forgeCatalog(look.catalog, await look.couriers()));
+      const source = look.catalog;
+      if (!pets.current && (look.worn.courier || look.worn.ward)) await request;
+      if (!alive.current || engine.current !== look) return false;
+      setCatalog(forgeCatalog(source, pets.current ?? undefined));
+      if (!pets.current) void request.then(data => {
+        if (alive.current && engine.current === look && look.catalog === source) setCatalog(forgeCatalog(source, data));
+      });
       setLimitedOutfit(!!old && Object.values(old.worn).some(([item]) => item > 0 && !Object.values(look.worn).some(wear => wear?.[0] === item)));
       look.viewer.paused = paused;
       sync(look, record);

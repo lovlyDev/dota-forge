@@ -2,17 +2,17 @@ import { useEffect, useState } from 'react';
 import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/csr/ArrowSquareOut';
 import { Button } from './ui/Controls';
 import { useLang, type L } from './i18n';
-import { bestOffer, fetchMarket, marketplaces, totalFor, type Marketplace, type MarketSnapshot } from './media/marketPrices';
+import { currencies, fetchPrices, marketplaces, totalFor, type Currency, type PriceResponse } from './media/marketPrices';
+import { ForgeSelect } from './ForgeSelect';
+import { useStored } from './library';
 import type { useForge } from './useForge';
-
-type MarketState = MarketSnapshot | 'unavailable';
-const staleAfter = 3 * 60 * 60 * 1000;
 
 export function LoadoutPrices({ forge, hero, onBack }: { forge: ReturnType<typeof useForge>; hero?: L; onBack(): void }) {
   const { lang, t } = useLang();
   const copy = (ru: string, en: string) => t({ ru, en });
-  const [sources, setSources] = useState<Partial<Record<Marketplace['id'], MarketState>>>({});
+  const [result, setResult] = useState<{ key: string; data: PriceResponse | null }>();
   const [retry, setRetry] = useState(0);
+  const [preferredCurrency, setCurrency] = useStored<Currency>('pricesCurrency', 'USD');
   const outfit = Object.entries(forge.activeWorn).flatMap(([slot, worn]) => {
     if (!worn) return [];
     const item = forge.catalog?.items[worn[0]];
@@ -26,34 +26,42 @@ export function LoadoutPrices({ forge, hero, onBack }: { forge: ReturnType<typeo
   });
   const hasItems = outfit.length > 0;
   const canCompare = hasItems && forge.ready;
+  const query = new URLSearchParams([...new Set(outfit.map(row => row.item.name.en))].sort().map(name => ['item', name])).toString();
+  const requestKey = query + ':' + retry;
   useEffect(() => {
     if (!canCompare) return;
     const controller = new AbortController();
-    for (const market of marketplaces) {
-      fetchMarket(market, controller.signal).then(
-        snapshot => { if (!controller.signal.aborted) setSources(current => ({ ...current, [market.id]: snapshot })); },
-        () => { if (!controller.signal.aborted) setSources(current => ({ ...current, [market.id]: 'unavailable' })); },
-      );
-    }
+    fetchPrices(query, controller.signal).then(
+      data => { if (!controller.signal.aborted) setResult({ key: requestKey, data }); },
+      () => { if (!controller.signal.aborted) setResult({ key: requestKey, data: null }); },
+    );
     return () => controller.abort();
-  }, [canCompare, retry]);
+  }, [canCompare, query, requestKey]);
+
+  const current = result?.key === requestKey ? result : undefined;
+  const sources = current?.data?.markets;
+  const exchange = current?.data?.exchange;
+  const currency = currencies.includes(preferredCurrency) && exchange?.rates[preferredCurrency] ? preferredCurrency : 'USD';
+  const rate = currency === 'USD' ? 1 : exchange?.rates[currency] ?? 1;
 
   const locale = lang === 'ru' ? 'ru-RU' : 'en-US';
-  const decimals = { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' } as const;
-  const dollars = new Intl.NumberFormat(locale, decimals);
-  const mills = new Intl.NumberFormat(locale, { ...decimals, minimumFractionDigits: 3 });
-  const money = (amount: number) => (amount % 10 ? mills : dollars).format(amount / 1000);
+  const decimals = { style: 'currency', currency, currencyDisplay: 'narrowSymbol' } as const;
+  const standardMoney = new Intl.NumberFormat(locale, decimals);
+  const preciseMoney = new Intl.NumberFormat(locale, { ...decimals, minimumFractionDigits: 3 });
+  const money = (amount: number) => {
+    const converted = amount / 1000 * rate;
+    return (currency === 'USD' ? amount % 10 : converted < 0.01 ? 1 : 0)
+      ? preciseMoney.format(converted) : standardMoney.format(converted);
+  };
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const marketOffers = marketplaces.map(market => new Map(sources?.[market.id]?.offers));
   const rows = outfit.map(entry => {
-    const offers = marketplaces.map(market => {
-      const source = sources[market.id];
-      return source === 'unavailable' ? undefined : bestOffer(source, entry.item.name.en);
-    });
+    const offers = marketOffers.map(offers => offers.get(entry.item.name.en));
     const minimum = Math.min(...offers.map(offer => offer?.amount ?? Infinity));
     return { ...entry, offers, minimum: Number.isFinite(minimum) ? minimum : undefined };
   });
-  const loading = marketplaces.some(market => !sources[market.id]);
-  const failures = marketplaces.some(market => sources[market.id] === 'unavailable');
+  const loading = !current;
+  const failures = !!current && marketplaces.some(market => !sources?.[market.id]);
   const totalLabel = ({ total, found }: ReturnType<typeof totalFor>) => found ? money(total) : '—';
   const coverage = ({ found }: ReturnType<typeof totalFor>) => copy(
     `Оценено ${found} из ${rows.length}`, `${found} of ${rows.length} priced`,
@@ -67,6 +75,12 @@ export function LoadoutPrices({ forge, hero, onBack }: { forge: ReturnType<typeo
           <h1 id="prices-title">{copy('Стоимость сборки', 'Loadout cost')}</h1>
           {hero && <p>{t(hero)} · {copy('Текущая экипировка', 'Current equipment')}</p>}
         </div>
+        {canCompare && <ForgeSelect aria-label={copy('Валюта', 'Currency')} value={currency} onChange={event => setCurrency(event.target.value as Currency)}>
+          <option value="USD">USD · {copy('Доллар США', 'US dollar')}</option>
+          {currencies.filter(code => code !== 'USD').map(code => <option key={code} value={code} disabled={!exchange?.rates[code]}>
+            {code} · {copy({ RUB: 'Рубль', UAH: 'Гривна', EUR: 'Евро', KZT: 'Тенге' }[code], { RUB: 'Ruble', UAH: 'Hryvnia', EUR: 'Euro', KZT: 'Tenge' }[code])}
+          </option>)}
+        </ForgeSelect>}
       </header>
       {forge.busy || (!forge.ready && !forge.error && !forge.rosterError)
         ? <p className="df-prices-empty" role="status">{copy('Загружаем экипировку…', 'Loading equipment…')}</p>
@@ -84,21 +98,23 @@ export function LoadoutPrices({ forge, hero, onBack }: { forge: ReturnType<typeo
                   <span>{coverage(mixed)} · {copy('по всем площадкам', 'across all markets')}</span>
                 </div>
                 {marketplaces.map((market, column) => {
-                  const source = sources[market.id];
+                  const source = sources?.[market.id];
                   const sum = totalFor(rows.map(row => row.offers[column]?.amount));
                   return <div key={market.id} className="df-prices-summary">
                     <h2>{market.name}</h2>
                     <strong>{totalLabel(sum)}</strong>
-                    <span>{source === 'unavailable' ? copy('Источник недоступен', 'Source unavailable') : source ? coverage(sum) : copy('Загрузка…', 'Loading…')}</span>
-                    {source && source !== 'unavailable' && <time dateTime={new Date(source.asOf).toISOString()}>
-                      {Date.now() - source.asOf > staleAfter && copy('Устарело · ', 'Stale · ')}{date.format(source.asOf)}
+                    <span>{loading ? copy('Загрузка…', 'Loading…') : source ? coverage(sum) : copy('Источник недоступен', 'Source unavailable')}</span>
+                    {source && <time dateTime={new Date(source.asOf).toISOString()}>
+                      {source.stale && copy('Из кэша · ', 'Cached · ')}{date.format(source.asOf)}
                     </time>}
                   </div>;
                 })}
               </div>
               <div className="df-prices-section-heading">
                 <h2>{copy('Предложения по предметам', 'Item offers')}</h2>
-                {failures && <Button onClick={() => { setSources({}); setRetry(value => value + 1); }}>{copy('Повторить загрузку', 'Retry loading')}</Button>}
+                <Button disabled={loading} onClick={() => setRetry(value => value + 1)}>
+                  {failures ? copy('Повторить загрузку', 'Retry loading') : copy('Обновить', 'Refresh')}
+                </Button>
               </div>
               {loading && <p className="df-prices-loading" role="status">{copy('Загружаем цены площадок…', 'Loading marketplace prices…')}</p>}
               <div className="df-prices-offers">
@@ -131,9 +147,15 @@ export function LoadoutPrices({ forge, hero, onBack }: { forge: ReturnType<typeo
                 </ul>
               </div>
               <p className="df-prices-note">{copy(
-                'Цены предложений в USD. Итоги включают только найденные предметы. Условия сделки, комиссии, стили и самоцветы уточняй на площадке.',
-                'Listing prices in USD. Totals include priced items only. Check availability, fees, styles and gems on the marketplace.',
+                'Итоги включают только найденные предметы. Условия сделки, комиссии, стили и самоцветы уточняй на площадке.',
+                'Totals include priced items only. Check availability, fees, styles and gems on the marketplace.',
               )}</p>
+              {currency !== 'USD' && exchange && <p className="df-prices-note">
+                {copy('Ориентировочная конвертация по курсу на', 'Estimated conversion at the rate dated')}{' '}
+                <time dateTime={exchange.date}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(exchange.date))}</time>
+                {' · '}<a href="https://github.com/fawazahmed0/exchange-api" target="_blank" rel="noopener noreferrer">{copy('Источник курса', 'Rate source')}</a>
+              </p>}
+              {current?.data && !exchange && <p className="df-prices-note">{copy('Курс валют недоступен. Цены показаны в долларах США.', 'Exchange rates are unavailable. Prices are shown in US dollars.')}</p>}
             </>}
     </div>
   </main>;

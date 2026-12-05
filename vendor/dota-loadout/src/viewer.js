@@ -101,6 +101,7 @@ void main() {
     this.visible = true;
     this.intersection = new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; }); this.intersection.observe(canvas);
     this.timer = new THREE.Timer(); this.timer.connect?.(document);
+    this.renderEnabled = true;
     renderer.setAnimationLoop(() => this.frame());
   }
 
@@ -297,8 +298,10 @@ void main() {
   frame() {
     // Paused, the hero, his effects and his materials' clock stand still (the effects take a step too
     // small to see, so that they still face the camera); the turntable and zoom go on.
-    this.timer.update(); const real = Math.min(this.timer.getDelta(), 0.1), dt = this.paused ? 1e-6 : real; this.clock += dt; this.time.value = this.clock;
-    if (!this.visible || document.hidden || !this.hero) { if (!this.hero) { this.renderer.setRenderTarget(null); this.renderer.clear(); } return; }
+    this.timer.update();
+    if (!this.renderEnabled || !this.visible || document.hidden) return;
+    const real = Math.min(this.timer.getDelta(), 0.1), dt = this.paused ? 1e-6 : real; this.clock += dt; this.time.value = this.clock;
+    if (!this.hero) { this.renderer.setRenderTarget(null); this.renderer.clear(); return; }
     if (this.pendingSize) this.resizeDrawingBuffer();
     const t = this.turn;
     if (!t.dragging) { t.target += t.velocity * real; t.velocity *= Math.exp(-GLIDE * real); }

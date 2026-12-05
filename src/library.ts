@@ -1,10 +1,10 @@
 import { useState } from 'react';
 
-export function useStored<T extends unknown[] | boolean>(key: string, initial: T) {
+export function useStored<T extends unknown[] | boolean | string>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('forge.' + key) ?? 'null');
-      return (Array.isArray(initial) ? Array.isArray(stored) : typeof stored === 'boolean') ? stored as T : initial;
+      return (Array.isArray(initial) ? Array.isArray(stored) : typeof stored === typeof initial) ? stored as T : initial;
     } catch { return initial; }
   });
   function update(next: T) {
