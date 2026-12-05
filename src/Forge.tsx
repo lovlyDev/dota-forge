@@ -11,7 +11,7 @@ import { HeroStage } from './HeroStage';
 import { LoadoutPrices } from './LoadoutPrices';
 import { ForgeActions } from './ForgeActions';
 import { SavedBuilds, SaveBuildDialog } from './SavedBuilds';
-import { sharedOutfit, useStored, type SavedBuild, type Collected } from './library';
+import { lastOutfit, newBuildId, sharedOutfit, useStored, type SavedBuild, type Collected } from './library';
 
 export function Forge() {
   const { t } = useLang();
@@ -22,9 +22,10 @@ export function Forge() {
   const settings = useRef<HTMLDialogElement>(null);
   const [openedBuild, setOpenedBuild] = useState<string>();
   const [editing, setEditing] = useState<string>();
+  const [libraryRevision, setLibraryRevision] = useState(0);
   const [favorites, setFavorites] = useStored<string[]>('favorites', []);
   const [recent, setRecent] = useStored<string[]>('recent', []);
-  const [builds, setBuilds] = useStored<SavedBuild[]>('builds', []);
+  const [builds, setBuilds] = useStored<SavedBuild[]>('builds', [], true);
   const [collected, setCollected] = useStored<Collected[]>('collection', []);
   const [rosterEnabled, setRosterEnabled] = useStored<boolean>('rosterOpen', true);
   const [armoryEnabled, setArmoryEnabled] = useStored<boolean>('armoryOpen', true);
@@ -42,7 +43,7 @@ export function Forge() {
   useEffect(() => {
     if (initialized.current || !f.roster.length) return;
     initialized.current = true;
-    const shared = sharedOutfit(location.hash);
+    const shared = location.hash ? sharedOutfit(location.hash) : lastOutfit();
     if (shared && f.roster.some(h => h.id === shared.hero)) void choose(shared.hero, shared.address, false);
     else void choose(f.hero, undefined, false);
   }, [f.roster]);
@@ -124,6 +125,12 @@ export function Forge() {
     void choose(item.hero, '#' + item.hero + '/' + item.slot + '=' + item.id);
   }
 
+  function saveBuilds(next: SavedBuild[]) {
+    if (setBuilds(next)) return true;
+    setStatus(copy('Не удалось записать сборку в хранилище браузера', 'Could not write the loadout to browser storage'));
+    return false;
+  }
+
   return <div className="df-shell" data-quality={graphics.quality} data-motion={graphics.motion} onDragStart={event => {
     if (event.target instanceof HTMLImageElement) event.preventDefault();
   }}>
@@ -139,7 +146,7 @@ export function Forge() {
       <Armory open={armoryOpen && tab !== 'builds'} inactive={tab === 'builds'} onClose={() => showArmory(false)} onArmory={() => setTab('heroes')}
         f={f} collection={tab === 'collection'} collected={collected} onCollect={toggleCollection} onLocate={locate} />
       {tab === 'builds'
-        ? <SavedBuilds open={armoryOpen} onClose={() => showArmory(false)} onArmory={()=>setTab('heroes')} builds={builds} heroes={f.roster} onChange={setBuilds} onStatus={setStatus} onRename={build => { setEditing(build.id ?? build.address); setName(build.name); saveDialog.current?.showModal(); }} busy={f.busy} onOpen={(id, address, key) => { setOpenedBuild(key); setTab('heroes'); void choose(id, address); }}
+        ? <SavedBuilds key={libraryRevision} open={armoryOpen} onClose={() => showArmory(false)} onArmory={()=>setTab('heroes')} builds={builds} heroes={f.roster} onChange={saveBuilds} onStatus={setStatus} onRename={build => { setEditing(build.id ?? build.address); setName(build.name); saveDialog.current?.showModal(); }} busy={f.busy} onOpen={(id, address, key) => { setOpenedBuild(key); setTab('heroes'); void choose(id, address); }}
            />
         : null}
     </main>
@@ -155,23 +162,25 @@ export function Forge() {
     <SaveBuildDialog dialogRef={saveDialog} name={name} setName={setName} renaming={!!editing} onSave={buildName => {
       const updated = new Date().toISOString();
       if (editing) {
-        setBuilds(builds.map(build => (build.id ?? build.address) === editing ? {...build, name:buildName, updated} : build));
-        return;
+        return saveBuilds(builds.map(build => (build.id ?? build.address) === editing ? {...build, name:buildName, updated} : build));
       }
-      if (!f.address) return;
+      if (!f.address) return false;
       const previous = builds.find(b => b.address === f.address && (b.id ?? b.address) === openedBuild) ?? builds.find(b => b.address === f.address);
       const thumbnails = Object.values(f.worn).flatMap(wear => {
         if (!wear) return [];
         const icon = f.catalog?.items[wear[0]]?.styles.find(style => style.index === wear[1])?.icon;
         return icon ? [icon] : [];
       });
-      if (f.canvas.current && !f.previewing) {
+      const build = {id:previous?.id ?? newBuildId(), address:f.address,name:buildName,updated,thumbnails};
+      if (!saveBuilds([build, ...builds.filter(b => b !== previous)])) return false;
+      if (f.canvas.current && !f.previewing && tab !== 'prices') {
         void setPortrait(f.canvas.current,f.address).then(image => { if (image) return cachePortrait('builds',f.address,image); }).catch(()=>{});
       }
-      const build = {id:previous?.id ?? crypto.randomUUID(), address:f.address,name:buildName,updated,thumbnails};
       setOpenedBuild(build.id);
-      setBuilds([build, ...builds.filter(b => b !== previous)]);
+      setLibraryRevision(revision => revision + 1);
+      showTab('builds');
       setStatus(copy('Сборка сохранена', 'Loadout saved'));
+      return true;
     }} />
   </div>;
 }

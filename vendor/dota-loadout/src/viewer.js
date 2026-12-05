@@ -8,7 +8,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Library, Simulation, SOFT, SOURCE_TO_GLTF } from './fx.js';
 import { Bloom } from './bloom.js';
 import { heroMaterial } from './material.js';
-import { assetJson } from './asset-fetch.js';
+import { assetJson, assetModel } from './asset-fetch.js';
 
 // Tone mapping: each channel stays as it is up to the knee and rolls off softly toward 1 above it,
 // so bright fire goes yellow and white like in the game, without the hard edge of clipping.
@@ -381,8 +381,8 @@ async function buildHero(manifest, url, manager, time, light, textureScale = 1) 
   const names = Object.keys(manifest.models);
   const propFiles = [...new Set([...(manifest.props || []).map((p) => p.file), ...Object.values(manifest.fxModels || {}).map((m) => m.file)])];
   const [modelEntries, propEntries] = await Promise.all([
-    Promise.all(names.map(async (k) => [k, await loader.loadAsync(url(manifest.models[k]))])),
-    Promise.all(propFiles.map(async (f) => [f, await loader.loadAsync(url(f))])),
+    Promise.all(names.map(async (k) => [k, await assetModel(loader, url(manifest.models[k]))])),
+    Promise.all(propFiles.map(async (f) => [f, await assetModel(loader, url(f))])),
   ]);
   const loaded = Object.fromEntries(modelEntries), propModels = Object.fromEntries(propEntries);
   const heroModel = loaded.hero, root = heroModel.scene, bones = {}, inverses = {};
@@ -771,7 +771,7 @@ async function buildHero(manifest, url, manager, time, light, textureScale = 1) 
     async pedestal(source) {
       let next = null, height = 0;
       if (source) {
-        const m = source.manifest, scene = (await loader.loadAsync(source.url(m.model))).scene;
+        const m = source.manifest, scene = (await assetModel(loader, source.url(m.model))).scene;
         dress(scene, m.materials, textureOf(new THREE.TextureLoader(), source.url), source.url(''), null);
         scene.traverse((o) => { if (o.isMesh) o.castShadow = false; }); notStatue(scene); scene.updateMatrixWorld(true);
         const hit = new THREE.Raycaster(new THREE.Vector3(0, 20, 0), new THREE.Vector3(0, -1, 0)).intersectObject(scene, true)[0];
@@ -814,15 +814,15 @@ async function buildHero(manifest, url, manager, time, light, textureScale = 1) 
         record = wearing.get(key);
         if (!record) {
           const itemManager = new THREE.LoadingManager(), tex = textureOf(new THREE.TextureLoader(itemManager), source.url);
-          const scenes = await Promise.all(s.models.map((n) => loader.loadAsync(source.url(m.models[n]))));
+          const scenes = await Promise.all(s.models.map((n) => assetModel(loader, source.url(m.models[n]))));
           const itemCube = cubeOf(source.url, itemManager);
-          for (const [path, info] of Object.entries(m.fxModels || {})) { const file = source.url(info.file); propModels[file] ||= await loader.loadAsync(file); (manifest.fxModels ||= {})[path] ||= { file, clips: info.clips, materials: m.materials, texture: tex, cube: itemCube }; }
+          for (const [path, info] of Object.entries(m.fxModels || {})) { const file = source.url(info.file); propModels[file] ||= await assetModel(loader, file); (manifest.fxModels ||= {})[path] ||= { file, clips: info.clips, materials: m.materials, texture: tex, cube: itemCube }; }
           lib.add({ systems: m.systems, snapshots: m.snapshots, textures: Object.fromEntries(Object.entries(m.textures || {}).map(([k, v]) => [k, { ...v, file: source.url(`fx/${v.file}`) }])) });
           scenes.forEach((sc, i) => dress(sc.scene, m.materials, tex, source.url(''), itemCube, m.skins?.[s.models[i]]?.[(s.skin || 0) - 1]));
           await new Promise((done) => { if (!itemManager.itemsTotal || itemManager.itemsLoaded >= itemManager.itemsTotal) done(); else { itemManager.onLoad = done; itemManager.onError = () => {}; } });
           let companion = null;
           if (s.companion) {
-            const c = s.companion, gltf = await loader.loadAsync(source.url(m.models[c.model])), group = new THREE.Group(), mixer = new THREE.AnimationMixer(gltf.scene);
+            const c = s.companion, gltf = await assetModel(loader, source.url(m.models[c.model])), group = new THREE.Group(), mixer = new THREE.AnimationMixer(gltf.scene);
             dress(gltf.scene, m.materials, tex, source.url(''), itemCube, m.skins?.[c.model]?.[(s.skin || 0) - 1]); group.add(gltf.scene);
             group.position.set(...c.offset).applyMatrix4(SOURCE_TO_GLTF); group.scale.setScalar(c.scale || 1);
             const clip = gltf.animations.find((x) => x.name === c.clip) || gltf.animations[0]; if (clip) mixer.clipAction(clip).play();
@@ -835,7 +835,7 @@ async function buildHero(manifest, url, manager, time, light, textureScale = 1) 
           // The models it refits other items into, ready for when one of them is worn too.
           const refits = await Promise.all((s.refits || []).map(async (r) => {
             if (!r.model) return { ...r, scene: null };
-            const sc = (await loader.loadAsync(source.url(m.models[r.model]))).scene; dress(sc, m.materials, tex, source.url(''), itemCube); return { ...r, scene: sc };
+            const sc = (await assetModel(loader, source.url(m.models[r.model]))).scene; dress(sc, m.materials, tex, source.url(''), itemCube); return { ...r, scene: sc };
           }));
           record = { scenes, companion, refits, attachments: Object.assign({}, ...s.models.map((n) => m.attachments?.[n] || {})) };
           wearing.set(key, record);

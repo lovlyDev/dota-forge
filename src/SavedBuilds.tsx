@@ -10,7 +10,7 @@ import { useState, type RefObject } from 'react';
 import { useLang } from './i18n';
 import { heroPortrait } from './media/valveCatalog';
 import { itemThumbnail } from './media/forgeCatalog';
-import { sharedOutfit, type SavedBuild } from './library';
+import { newBuildId, sharedOutfit, type SavedBuild } from './library';
 
 import type { RosterHero } from './useForge';
 
@@ -86,7 +86,7 @@ export function SavedBuilds({ open, onClose, builds, heroes, busy, onOpen, onCha
             {build.updated && <time dateTime={build.updated}>{new Date(build.updated).toLocaleDateString(lang)}</time>}
             <Popover label={copy('Действия со сборкой', 'Loadout actions') + ' · ' + build.name} icon={<DotsThreeIcon weight="bold" aria-hidden="true"/>}>
               <Button onClick={event => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); onRename(build); }}>{copy('Переименовать','Rename')}</Button>
-              <Button onClick={event => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); onChange([{...build,id:crypto.randomUUID(),name:build.name+copy(' (копия)',' (copy)'),updated:new Date().toISOString()},...builds]); }}>{copy('Дублировать','Duplicate')}</Button>
+              <Button onClick={event => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); onChange([{...build,id:newBuildId(),name:build.name+copy(' (копия)',' (copy)'),updated:new Date().toISOString()},...builds]); }}>{copy('Дублировать','Duplicate')}</Button>
               <Button onClick={event => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); void share(build); }}>{copy('Поделиться','Share')}</Button>
               <Button onClick={event => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); exportFile(build); }}>{copy('Экспорт','Export')}</Button>
               <Button className="df-danger" onClick={() => { onChange(builds.filter(candidate => candidate !== build)); if (heroFilter && visible.length === 1) setHeroFilter(''); }}>{copy('Удалить','Delete')}</Button>
@@ -99,17 +99,22 @@ export function SavedBuilds({ open, onClose, builds, heroes, busy, onOpen, onCha
   </aside>;
 }
 
-export function SaveBuildDialog({ dialogRef, name, setName, onSave, renaming }: { renaming?: boolean; dialogRef: RefObject<HTMLDialogElement | null>; name: string; setName(name: string): void; onSave(name: string): void }) {
+export function SaveBuildDialog({ dialogRef, name, setName, onSave, renaming }: { renaming?: boolean; dialogRef: RefObject<HTMLDialogElement | null>; name: string; setName(name: string): void; onSave(name: string): boolean }) {
   const { t } = useLang();
   const copy = (ru: string, en: string) => t({ ru, en });
+  const [saveFailed, setSaveFailed] = useState(false);
   return (
-    <Dialog ref={dialogRef} aria-labelledby="build-dialog-title">
+    <Dialog ref={dialogRef} aria-labelledby="build-dialog-title" onClose={() => setSaveFailed(false)}>
       <form method="dialog" onSubmit={event => {
         if (!name.trim()) { event.preventDefault(); return; }
-        onSave(name.trim());
+        if (!onSave(name.trim())) {
+          setSaveFailed(true);
+          event.preventDefault();
+        }
       }}>
         <h2 id="build-dialog-title">{renaming ? copy('Переименовать сборку','Rename loadout') : copy('Сохранить сборку', 'Save loadout')}</h2>
         <Input aria-label={copy('Название сборки', 'Loadout name')} value={name} onChange={e => setName(e.target.value)} required maxLength={70} />
+        {saveFailed && <p role="alert">{copy('Браузер не смог сохранить сборку. Проверьте доступ к хранилищу сайта.', 'The browser could not save the loadout. Check site storage permissions.')}</p>}
         <div className="df-dialog-actions"><Button onClick={() => dialogRef.current?.close()}>{copy('Отмена', 'Cancel')}</Button>
           <Button type="submit" className="df-primary" disabled={!name.trim()}>{copy('Сохранить', 'Save')}</Button></div>
       </form>

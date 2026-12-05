@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HeroViewer, Loadout, Worn } from '../vendor/dota-loadout/src/index.js';
 import { forgeCatalog, loadoutUrl, type Catalog } from './media/forgeCatalog';
 import { valveRoster, type RosterHero } from './media/valveCatalog';
-import { parseForgeOutfit } from './library';
+import { parseForgeOutfit, rememberOutfit } from './library';
 
 export type { RosterHero } from './media/valveCatalog';
 const pixelRatioLimits = {Performance: .9, Standard: 1.5, Cinematic: 2};
@@ -98,6 +98,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
     setAnimations([...look.viewer.animations]);
     setAddress(next);
     history.replaceState(null, '', next);
+    rememberOutfit(next);
     const h = timeline.current;
     if (record && h.entries[h.at] !== next) {
       h.entries = [...h.entries.slice(0, h.at + 1), next].slice(-60);

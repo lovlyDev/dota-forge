@@ -1,21 +1,53 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-export function useStored<T extends unknown[] | boolean>(key: string, initial: T) {
+export function useStored<T extends unknown[] | boolean>(key: string, initial: T, requireDisk = false) {
+  const storageKey = 'forge.' + key;
   const [value, setValue] = useState<T>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem('forge.' + key) ?? 'null');
+      const stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
       return (Array.isArray(initial) ? Array.isArray(stored) : typeof stored === 'boolean') ? stored as T : initial;
     } catch { return initial; }
   });
+  const isList = Array.isArray(initial);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key !== storageKey || event.newValue === null) return;
+      try {
+        const stored = JSON.parse(event.newValue);
+        if (isList ? Array.isArray(stored) : typeof stored === 'boolean') setValue(stored as T);
+      } catch { /* Invalid data from another tab. */ }
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [storageKey, isList]);
   function update(next: T) {
-    setValue(next);
-    try { localStorage.setItem('forge.' + key, JSON.stringify(next)); } catch { /* storage unavailable */ }
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      setValue(next);
+      return true;
+    } catch {
+      if (!requireDisk) setValue(next);
+      return false;
+    }
   }
   return [value, update] as const;
 }
 
 export type SavedBuild = { address: string; name: string; id?: string; updated?: string; thumbnails?: string[]; portrait?: string };
 export type Collected = { hero: string; id: number; slot: string; name: string; icon?: string; rarity: string };
+export function newBuildId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function lastOutfit() {
+  try { return sharedOutfit(localStorage.getItem('forge.lastOutfit') ?? ''); }
+  catch { return undefined; }
+}
+
+export function rememberOutfit(address: string) {
+  try { localStorage.setItem('forge.lastOutfit', address); } catch { /* storage unavailable */ }
+}
 const gearPart = /^([a-z][a-z0-9_]*)=(\d+)(?:\.(\d+))?(?:~(\w+))?(?:!(\d+))?(?:\^(\d+))?$/i;
 
 export function sharedOutfit(hash: string) {

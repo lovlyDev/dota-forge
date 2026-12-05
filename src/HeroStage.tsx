@@ -3,6 +3,7 @@ import { ArrowArcRightIcon } from '@phosphor-icons/react/dist/csr/ArrowArcRight'
 import { Button, Slider, IconButton, Separator, Switch } from './ui/Controls';
 import { LoadingIndicator, Popover } from './ui/Surfaces';
 import { animationLabel, animationGroup } from './media/animationLabel';
+import { readBackdrop, saveBackdrop } from './media/customBackdrop';
 import { SlidersHorizontalIcon } from '@phosphor-icons/react/dist/csr/SlidersHorizontal';
 import { SunIcon } from '@phosphor-icons/react/dist/csr/Sun';
 import { CameraIcon } from '@phosphor-icons/react/dist/csr/Camera';
@@ -62,7 +63,6 @@ export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, visible, 
     catch { return 'studio'; }
   });
   useEffect(() => {
-    if (background === 'custom') return;
     try { localStorage.setItem('forge.backdrop',background); } catch { /* session-only backdrop */ }
   },[background]);
   const [customBackground, setCustomBackground] = useState('');
@@ -72,6 +72,17 @@ export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, visible, 
   useEffect(() => { f.showPedestal(pedestal); }, [pedestal]);
 
   useEffect(() => () => { if (customBackground) URL.revokeObjectURL(customBackground); }, [customBackground]);
+
+  useEffect(() => {
+    let active = true;
+    const version = uploadVersion.current;
+    void readBackdrop().catch(() => undefined).then(blob => {
+      if (!active || version !== uploadVersion.current) return;
+      if (blob) setCustomBackground(URL.createObjectURL(blob));
+      else setBackground(current => current === 'custom' ? 'studio' : current);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!visible || !f.ready) capture.current?.abort();
@@ -139,6 +150,9 @@ export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, visible, 
       setCustomBackground(url);
       setBackground('custom');
       setStatus('');
+      void saveBackdrop(file).catch(() => {
+        if (version === uploadVersion.current) setStatus(copy('Фон доступен до закрытия страницы', 'This backdrop is available until the page closes'));
+      });
     } catch {
       URL.revokeObjectURL(url);
       setStatus(copy('Не удалось открыть изображение', 'Could not open the image'));
