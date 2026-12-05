@@ -234,6 +234,12 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
     hero, catalog, ready, busy, error, limitedOutfit, worn, activeWorn, paused, animation, animations,
     show, address, historyPosition, stepHistory, preview, restorePreview, previewing,
     wear, acceptingWear: !busy || applyingWear.current,
+    subscribeFrame: (draw: (canvas: HTMLCanvasElement) => void) => {
+      const viewer = engine.current?.viewer;
+      if (!viewer) return;
+      viewer.onFrame = draw;
+      return () => { if (viewer.onFrame === draw) viewer.onFrame = undefined; };
+    },
     togglePause: () => {
       if (!engine.current) return;
       engine.current.viewer.paused = !paused;

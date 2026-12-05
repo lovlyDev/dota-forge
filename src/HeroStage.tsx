@@ -14,31 +14,49 @@ import { PlayIcon } from '@phosphor-icons/react/dist/csr/Play';
 import { StarIcon } from '@phosphor-icons/react/dist/csr/Star';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
 import { SidebarSimpleIcon } from '@phosphor-icons/react/dist/csr/SidebarSimple';
-import { useEffect, useRef, useState } from 'react';
+import { RecordIcon } from '@phosphor-icons/react/dist/csr/Record';
+import { StopIcon } from '@phosphor-icons/react/dist/csr/Stop';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLang } from './i18n';
 import type { RosterHero, useForge } from './useForge';
 import { Attribute } from './Roster';
 import { ForgeSelect } from './ForgeSelect';
 import { sharedOutfit, useStored } from './library';
 
-export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, onFavorite, onOpenRoster, onOpenArmory, onRetry, setStatus }: {
-  f: ReturnType<typeof useForge>; hero?: RosterHero; rosterOpen: boolean; armoryOpen: boolean; favorite: boolean;
+export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, visible, onFavorite, onOpenRoster, onOpenArmory, onRetry, setStatus }: {
+  f: ReturnType<typeof useForge>; hero?: RosterHero; rosterOpen: boolean; armoryOpen: boolean; favorite: boolean; visible: boolean;
   onFavorite(): void; onOpenRoster(): void; onOpenArmory(): void; onRetry(address?: string): void; setStatus(text: string): void;
 }) {
-  const { t } = useLang();
+  const { lang, t } = useLang();
   const copy = (ru: string, en: string) => t({ ru, en });
-  const groups = new Map<string,typeof f.animations>();
-  const clipNames = new Set(f.animations.map(clip => clip.name.toLowerCase()));
-  for (const clip of f.animations) {
-    const group = animationGroup(clip.name,copy);
-    if (!groups.has(group)) groups.set(group,[]);
-    groups.get(group)!.push(clip);
-  }
+  const animationOptions = useMemo(() => {
+    const text = (ru: string, en: string) => lang === 'ru' ? ru : en;
+    const groups = new Map<string, typeof f.animations>();
+    const clipNames = new Set(f.animations.map(clip => clip.name.toLowerCase()));
+    for (const clip of f.animations) {
+      const group = animationGroup(clip.name, text);
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group)!.push(clip);
+    }
+    return [...groups].flatMap(([group, clips]) => clips.map(({ name }) => {
+      const label = animationLabel(name, text);
+      const alternate = /_anim$/i.test(name) && clipNames.has(name.toLowerCase().slice(0, -5));
+      return <option data-group={group} key={name} value={name}
+        data-trigger={label === name ? text('Техническая анимация', 'Technical animation') : undefined}>
+        {label + (alternate && label !== name ? text(' · вариант', ' · variant') : '')}
+      </option>;
+    }));
+  }, [f.animations, lang]);
   const stage = useRef<HTMLElement>(null);
   const [cinematic, setCinematic] = useState(false);
   const [studio, setStudio] = useStored<boolean>('studioLighting', true);
   const [pedestal, setPedestal] = useStored<boolean>('showPedestal', false);
   const [controls, setControls] = useState(true);
+  const [recording, setRecording] = useState<'starting' | 'recording' | 'saving'>();
+  const [seconds, setSeconds] = useState(0);
+  const capture = useRef<AbortController | null>(null);
+  const canRecord = typeof MediaRecorder !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream;
+  const recordingTime = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   const [background, setBackground] = useState(() => {
     try { return localStorage.getItem('forge.backdrop') || 'studio'; }
     catch { return 'studio'; }
@@ -54,6 +72,56 @@ export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, onFavorit
   useEffect(() => { f.showPedestal(pedestal); }, [pedestal]);
 
   useEffect(() => () => { if (customBackground) URL.revokeObjectURL(customBackground); }, [customBackground]);
+
+  useEffect(() => {
+    if (!visible || !f.ready) capture.current?.abort();
+  }, [visible, f.ready]);
+
+  useEffect(() => {
+    const stopWhenHidden = () => { if (document.hidden) capture.current?.abort(); };
+    document.addEventListener('visibilitychange', stopWhenHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', stopWhenHidden);
+      const current = capture.current;
+      capture.current = null;
+      current?.abort();
+    };
+  }, []);
+
+  async function toggleRecording() {
+    if (capture.current) {
+      setRecording('saving');
+      capture.current.abort();
+      return;
+    }
+    if (!f.canvas.current || !stage.current) return;
+    const canvas = f.canvas.current;
+    const element = stage.current;
+    const session = new AbortController();
+    capture.current = session;
+    setSeconds(0);
+    setRecording('starting');
+    try {
+      const { recordScene, downloadSceneVideo } = await import('./media/recordScene');
+      await recordScene({
+        canvas, stage: element, subscribe: f.subscribeFrame, signal: session.signal,
+        onTime: setSeconds,
+        onFinish: file => {
+          if (capture.current !== session) return;
+          capture.current = null;
+          setRecording(undefined);
+          if (file) downloadSceneVideo(file, f.hero);
+          setStatus(file ? copy('Видео сохранено', 'Video saved') : copy('Не удалось записать видео', 'Could not record video'));
+        },
+      });
+      if (!session.signal.aborted) setRecording('recording');
+    } catch {
+      if (capture.current !== session) return;
+      capture.current = null;
+      setRecording(undefined);
+      if (!session.signal.aborted) setStatus(copy('Не удалось начать запись', 'Could not start recording'));
+    }
+  }
 
   async function loadBackground(file?: File) {
     if (!file) return;
@@ -117,6 +185,12 @@ export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, onFavorit
           <div className="df-stage-actions">
             {!armoryOpen && !cinematic && <IconButton onClick={onOpenArmory} aria-label={copy('Развернуть правую панель', 'Expand right panel')}><SidebarSimpleIcon aria-hidden="true" className="df-flip" /></IconButton>}
             {!cinematic && <IconButton aria-label={copy('Управление сценой','Scene controls')} aria-pressed={controls} onClick={() => setControls(!controls)}><SlidersHorizontalIcon aria-hidden="true"/></IconButton>}
+            <Button className="df-record" data-recording={recording === 'recording'}
+              aria-label={recording === 'recording' ? copy('Остановить запись', 'Stop recording') : copy('Записать видео', 'Record video')}
+              title={canRecord ? copy('Запись 3D-сцены до 60 секунд', 'Record the 3D stage for up to 60 seconds') : copy('Браузер не поддерживает запись', 'Recording is unavailable in this browser')}
+              disabled={!canRecord || recording === 'starting' || recording === 'saving' || (!recording && (!f.ready || f.busy))} onClick={() => void toggleRecording()}>
+              {recording === 'recording' ? <><StopIcon weight="fill" aria-hidden="true" /><span>{recordingTime}</span></> : <RecordIcon aria-hidden="true" />}
+            </Button>
             <button className="df-action df-cinema-trigger" onClick={() => void cinemode()} aria-pressed={cinematic}
               aria-label={cinematic ? copy('Выйти из кинорежима', 'Exit cinematic mode') : 'Cinematic mode'} title={cinematic ? copy('Выйти из кинорежима', 'Exit cinematic mode') : 'Cinematic mode'}>
               <EyeIcon aria-hidden="true" /><span>{cinematic ? copy('Выйти', 'Exit') : 'Cinematic'}</span>
@@ -151,20 +225,13 @@ export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, onFavorit
           <ForgeSelect searchLabel={copy('Поиск анимации','Find animation')} icon={PlayIcon} aria-label={copy('Анимация', 'Animation')} disabled={!f.ready || f.busy}
             value={f.animations.some(a => a.name === f.animation) ? f.animation : ''} onChange={e => f.play(e.target.value)}>
             <option value="">{copy('Анимация', 'Animation')}</option>
-            {[...groups].flatMap(([group, clips]) => clips.map(({name}) => {
-              const label = animationLabel(name, copy);
-              const alternate = /_anim$/i.test(name) && clipNames.has(name.toLowerCase().slice(0, -5));
-              return <option data-group={group} key={name} value={name}
-                data-trigger={label === name ? copy('Техническая анимация', 'Technical animation') : undefined}>
-                {label + (alternate && label !== name ? copy(' · вариант', ' · variant') : '')}
-              </option>;
-            }))}
+            {animationOptions}
           </ForgeSelect>
           <IconButton disabled={!f.ready} aria-pressed={f.paused} aria-label={f.paused ? copy('Продолжить', 'Resume') : copy('Пауза', 'Pause')} onClick={f.togglePause}>{f.paused ? <PlayIcon aria-hidden="true" weight="fill" /> : <PauseIcon aria-hidden="true" weight="fill" />}</IconButton>
           </div>
           <Separator />
           <div className="p-console-group" role="group" aria-label={copy('Окружение','Environment')}>
-          <ForgeSelect icon={ImageIcon} aria-label={copy('Фон сцены', 'Scene backdrop')} value={background} onChange={e => {
+          <ForgeSelect icon={ImageIcon} aria-label={copy('Фон сцены', 'Scene backdrop')} value={background} disabled={!!recording} onChange={e => {
             if (e.target.value === 'upload') backgroundInput.current?.click();
             else { uploadVersion.current++; setBackground(e.target.value); }
           }}>

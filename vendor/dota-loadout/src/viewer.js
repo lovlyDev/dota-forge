@@ -320,6 +320,7 @@ void main() {
     r.setRenderTarget(this.hdr); r.clear(); r.render(this.scene, this.camera);
     if (this.bloom) this.bloom.render(r, this.hdr);
     r.setRenderTarget(null); r.render(this.output, this.outputCamera);
+    this.onFrame?.(this.canvas);
   }
 
   dispose() {
@@ -335,6 +336,7 @@ async function fetchJson(base, file) {
   return { manifest: await response.json(), url: (path) => href + path };
 }
 const fetchHero = (base) => fetchJson(base, 'hero.json');
+export const fetchItem = (base) => fetchJson(base, 'item.json');
 
 // ---------------------------------------------------------------- one hero
 // Textures at a scale below 1 are shrunk once loaded, before they reach the GPU (a phone's memory).
@@ -364,9 +366,13 @@ async function buildHero(manifest, url, manager, time, light, textureScale = 1) 
   const cube = cubeOf(url, manager);
   // The models are packed with EXT_meshopt_compression (tools/compress.mjs).
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const names = Object.keys(manifest.models), loaded = Object.fromEntries(await Promise.all(names.map(async (k) => [k, await loader.loadAsync(url(manifest.models[k]))])));
+  const names = Object.keys(manifest.models);
   const propFiles = [...new Set([...(manifest.props || []).map((p) => p.file), ...Object.values(manifest.fxModels || {}).map((m) => m.file)])];
-  const propModels = Object.fromEntries(await Promise.all(propFiles.map(async (f) => [f, await loader.loadAsync(url(f))])));
+  const [modelEntries, propEntries] = await Promise.all([
+    Promise.all(names.map(async (k) => [k, await loader.loadAsync(url(manifest.models[k]))])),
+    Promise.all(propFiles.map(async (f) => [f, await loader.loadAsync(url(f))])),
+  ]);
+  const loaded = Object.fromEntries(modelEntries), propModels = Object.fromEntries(propEntries);
   const heroModel = loaded.hero, root = heroModel.scene, bones = {}, inverses = {};
 
   // Items follow the hero's skeleton by bone name, as the game bone-merges them; an item's own

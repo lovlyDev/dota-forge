@@ -43,6 +43,8 @@ export class HeroViewer {
   paused: boolean;
   /** Skip draws while the application hides the scene. */
   renderEnabled: boolean;
+  /** Called after the final frame is drawn, while its pixels are available. */
+  onFrame?: (canvas: HTMLCanvasElement) => void;
   /** A hero: his id ('pudge'), a hero folder's address, or a Source. Null if another load came after. */
   load(source: string | Source): Promise<Loaded | null>;
   /** An item on a slot: its id, an item folder's address or a Source, in a style; null puts the default back. */

@@ -7,6 +7,8 @@
 //   await look.show('juggernaut', { weapon: 6058, head: [7413, 1] });
 //   look.address                                             // '#juggernaut/weapon=6058,head=7413.1'
 
+import { fetchItem } from './viewer.js';
+
 // An address: #hero/slot=item.style~gem!unusual^kinetic,… (the site's; the # may be left out).
 export function parseLoadout(address) {
   const [id, rest = ''] = decodeURIComponent(String(address).replace(/^#/, '')).split('/'), worn = {}, gems = {}, unusual = {}, kinetic = {};
@@ -125,10 +127,16 @@ export class Loadout {
   // ---- loading
   async reload(ticket = (this.ticket = (this.ticket || 0) + 1)) {
     this.form = this.formOf(this.worn);
+    const items = Object.entries(this.worn).filter(([slot, w]) => w && this.applies(slot)).map(([slot, [id, style]]) => ({
+      slot, style, source: fetchItem(this.url(`items/${id}/`)).catch(() => null),
+    }));
     const loaded = await this.viewer.load(this.url(`heroes/${this.hero}/${this.form ? `forms/${this.form}/` : ''}`));
     if (ticket !== this.ticket || !loaded) return;
     this.loaded = loaded;
-    await Promise.all(Object.entries(this.worn).filter(([slot, w]) => w && this.applies(slot)).map(([slot, [id, style]]) => this.viewer.wear(slot, this.url(`items/${id}/`), style).catch(() => {})));
+    await Promise.all(items.map(async ({ slot, style, source }) => {
+      const item = await source;
+      if (item && ticket === this.ticket) await this.viewer.wear(slot, item, style).catch(() => {});
+    }));
     if (ticket !== this.ticket) return;
     for (const slot of Object.keys(this.worn)) await this.apply(slot);
   }
