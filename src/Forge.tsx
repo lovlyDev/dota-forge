@@ -135,7 +135,7 @@ export function Forge() {
         onClose={() => showRoster(false)} retry={f.rosterError ? f.retryRoster : undefined} />
       <HeroStage f={f} hero={hero} rosterOpen={rosterOpen} armoryOpen={armoryOpen} favorite={favorites.includes(f.hero)} visible={tab !== 'prices'}
         onFavorite={() => toggleFavorite(f.hero)} onOpenRoster={() => showRoster(true)} onOpenArmory={() => showArmory(true)}
-        onRetry={address => void choose(f.hero, address)} setStatus={setStatus} />
+        onRetry={() => void f.retryScene()} setStatus={setStatus} />
       <Armory open={armoryOpen && tab !== 'builds'} inactive={tab === 'builds'} onClose={() => showArmory(false)} onArmory={() => setTab('heroes')}
         f={f} collection={tab === 'collection'} collected={collected} onCollect={toggleCollection} onLocate={locate} />
       {tab === 'builds'

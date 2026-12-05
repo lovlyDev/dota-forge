@@ -21,11 +21,11 @@ import { useLang } from './i18n';
 import type { RosterHero, useForge } from './useForge';
 import { Attribute } from './Roster';
 import { ForgeSelect } from './ForgeSelect';
-import { sharedOutfit, useStored } from './library';
+import { useStored } from './library';
 
 export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, visible, onFavorite, onOpenRoster, onOpenArmory, onRetry, setStatus }: {
   f: ReturnType<typeof useForge>; hero?: RosterHero; rosterOpen: boolean; armoryOpen: boolean; favorite: boolean; visible: boolean;
-  onFavorite(): void; onOpenRoster(): void; onOpenArmory(): void; onRetry(address?: string): void; setStatus(text: string): void;
+  onFavorite(): void; onOpenRoster(): void; onOpenArmory(): void; onRetry(): void; setStatus(text: string): void;
 }) {
   const { lang, t } = useLang();
   const copy = (ru: string, en: string) => t({ ru, en });
@@ -197,13 +197,15 @@ export function HeroStage({ f, hero, rosterOpen, armoryOpen, favorite, visible, 
             </button>
           </div>
         </header>
-        <div className="df-viewport">
+        <div className="df-viewport" data-ready={f.ready}>
           <canvas ref={f.canvas} aria-label={copy('Модель героя. Перетяните для поворота', 'Hero model. Drag to rotate')} />
           <div ref={f.sceneInteraction} className="df-scene-interaction" aria-hidden="true" />
           {!f.ready && <div className="df-scene-status" role="status">
             {f.error === 'scene' ? <>
-              <p>{copy('Сцена недоступна. Проверьте подключение к интернету и поддержку WebGL.', 'Scene unavailable. Check your internet connection and WebGL support.')}</p>
-              <Button onClick={() => { const saved = sharedOutfit(location.hash); onRetry(saved?.hero === f.hero ? saved.address : undefined); }}>{copy('Повторить', 'Retry')}</Button>
+              <p>{f.sceneTimedOut
+                ? copy('Сервер ресурсов не успел загрузить модель. Попробуйте ещё раз или выберите другого героя.', 'The model download timed out. Try again or choose another hero.')
+                : copy('Не удалось загрузить модель. Попробуйте ещё раз или выберите другого героя.', 'Could not load the model. Try again or choose another hero.')}</p>
+              <Button onClick={onRetry}>{copy('Повторить', 'Retry')}</Button>
             </> : <LoadingIndicator>{f.rosterError ? copy('Каталог недоступен', 'Catalog unavailable') : copy('Загрузка модели…', 'Loading model…')}</LoadingIndicator>}
           </div>}
         </div>

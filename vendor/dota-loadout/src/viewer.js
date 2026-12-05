@@ -8,6 +8,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Library, Simulation, SOFT, SOURCE_TO_GLTF } from './fx.js';
 import { Bloom } from './bloom.js';
 import { heroMaterial } from './material.js';
+import { assetJson } from './asset-fetch.js';
 
 // Tone mapping: each channel stays as it is up to the knee and rolls off softly toward 1 above it,
 // so bright fire goes yellow and white like in the game, without the hard edge of clipping.
@@ -113,7 +114,13 @@ void main() {
     const { manifest, url } = typeof source === 'string' ? await fetchHero(source) : source;
     if (ticket !== this.loading) return null;
     const manager = new THREE.LoadingManager(); manager.onProgress = (_, loaded, total) => this.options.onProgress?.(loaded, total);
-    const hero = await buildHero(manifest, url, manager, this.time, this.light, this.textureScale);
+    this.heroLoadManager = manager;
+    let hero;
+    try {
+      hero = await buildHero(manifest, url, manager, this.time, this.light, this.textureScale);
+    } finally {
+      if (this.heroLoadManager === manager) this.heroLoadManager = null;
+    }
     // Textures load in the background; the hero shows once they are all in.
     await new Promise((done) => { if (!manager.itemsTotal || manager.itemsLoaded >= manager.itemsTotal) done(); else { manager.onLoad = done; manager.onError = () => {}; } });
     if (ticket !== this.loading) { hero.dispose(); return null; }
@@ -129,13 +136,19 @@ void main() {
     const kinetic = (manifest.kinetic || []).map((k) => ({ ...k, changes: [...new Set(variants.filter((v) => v.modifiers.some((m) => k.activities.some(([, km]) => km === m))).map((v) => v.activity))] }));
     return { name: manifest.name, animations: hero.animations, kinetic };
   }
+  cancelLoad() {
+    this.loading++;
+    this.heroLoadManager?.abort();
+    this.heroLoadManager = null;
+    this.wearing = {};
+  }
   // Dresses the hero: an item folder's address (with item.json inside), or { manifest, url } for
   // bundlers, on one of his slots in one of its styles; null puts the slot's default back.
   async wear(slot, source, style = 0) {
     const hero = this.hero; if (!hero) return;
     if (typeof source === 'number' || (typeof source === 'string' && /^\d+$/.test(source))) source = new URL(`items/${source}/`, this.assets).href;
     const tickets = (this.wearing ||= {}), ticket = (tickets[slot] = (tickets[slot] || 0) + 1);
-    const current = () => hero === this.hero && ticket === tickets[slot];
+    const current = () => hero === this.hero && tickets === this.wearing && ticket === tickets[slot];
     const item = typeof source === 'string' ? await fetchJson(source, 'item.json') : source;
     if (current()) { const before = !!hero.companionReach(); await hero.wear(slot, item, style, current); if (before || hero.companionReach()) this.frameView(); }
   }
@@ -324,7 +337,7 @@ void main() {
   }
 
   dispose() {
-    this.loading++; this.renderer.setAnimationLoop(null); this.resize.disconnect(); this.intersection.disconnect(); this.unload();
+    this.cancelLoad(); this.renderer.setAnimationLoop(null); this.resize.disconnect(); this.intersection.disconnect(); this.unload();
     const c = this.interaction; c.removeEventListener('pointerdown', this.onDown); c.removeEventListener('pointermove', this.onMove); c.removeEventListener('pointerup', this.onUp); c.removeEventListener('pointercancel', this.onUp); c.removeEventListener('wheel', this.onWheel);
     this.hdr.dispose(); this.bloom?.dispose(); if (this.soft) { this.soft.target.dispose(); this.soft.material.dispose(); SOFT.uSoft.value = false; } this.output.geometry.dispose(); this.output.material.dispose(); this.renderer.dispose();
   }
@@ -332,8 +345,7 @@ void main() {
 
 async function fetchJson(base, file) {
   const root = base.endsWith('/') ? base : `${base}/`, href = new URL(root, globalThis.document?.baseURI ?? globalThis.location?.href).href;
-  const response = await fetch(`${href}${file}`); if (!response.ok) throw new Error(`${href}${file}: ${response.status}`);
-  return { manifest: await response.json(), url: (path) => href + path };
+  return { manifest: await assetJson(`${href}${file}`), url: (path) => href + path };
 }
 const fetchHero = (base) => fetchJson(base, 'hero.json');
 export const fetchItem = (base) => fetchJson(base, 'item.json');
@@ -365,7 +377,7 @@ async function buildHero(manifest, url, manager, time, light, textureScale = 1) 
   };
   const cube = cubeOf(url, manager);
   // The models are packed with EXT_meshopt_compression (tools/compress.mjs).
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
   const names = Object.keys(manifest.models);
   const propFiles = [...new Set([...(manifest.props || []).map((p) => p.file), ...Object.values(manifest.fxModels || {}).map((m) => m.file)])];
   const [modelEntries, propEntries] = await Promise.all([

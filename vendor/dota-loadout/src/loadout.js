@@ -8,6 +8,7 @@
 //   look.address                                             // '#juggernaut/weapon=6058,head=7413.1'
 
 import { fetchItem } from './viewer.js';
+import { assetJson } from './asset-fetch.js';
 
 // An address: #hero/slot=item.style~gem!unusual^kinetic,… (the site's; the # may be left out).
 export function parseLoadout(address) {
@@ -45,7 +46,6 @@ export function abilityOf(system, abilities) {
 // A courier and a ward are any hero's (couriers.json): slots of their own beside his.
 const PETS = ['courier', 'ward'];
 
-const json = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); });
 
 export class Loadout {
   // viewer: a HeroViewer; options.assets: where the heroes, items and gems are (the viewer's by default).
@@ -56,13 +56,25 @@ export class Loadout {
   }
   url(path) { return new URL(path, this.assets).href; }
   // The heroes there are (heroes/index.json): id, name, attribute, animations…
-  async heroes() { return (this.index ||= await json(this.url('heroes/index.json'))).heroes; }
+  async heroes() { return (this.index ||= await assetJson(this.url('heroes/index.json'))).heroes; }
   // A hero's catalog: his slots and items with their rarities, styles, sets.
-  async catalogOf(hero) { if (!this.catalogs.has(hero)) this.catalogs.set(hero, json(this.url(`heroes/${hero}/items.json`)).catch(() => ({ slots: [], items: {}, sets: [] }))); return this.catalogs.get(hero); }
+  async catalogOf(hero) {
+    if (!this.catalogs.has(hero)) this.catalogs.set(hero, assetJson(this.url(`heroes/${hero}/items.json`)).catch((error) => {
+      if (error.status === 404) return { slots: [], items: {}, sets: [] };
+      this.catalogs.delete(hero);
+      throw error;
+    }));
+    return this.catalogs.get(hero);
+  }
   // Couriers and wards: { couriers: [{ id, name, rarity, styles }], wards: […] }.
-  async couriers() { return (this.pets ||= await json(this.url('couriers.json')).catch(() => ({ couriers: [], wards: [] }))); }
+  async couriers() { return (this.pets ||= await assetJson(this.url('couriers.json')).catch(() => ({ couriers: [], wards: [] }))); }
   // The prismatic gems' colours (gems.json): [{ key, hex, name }].
-  async gemColours() { return (this.palette ||= (await json(this.url('gems.json')).catch(() => ({ prismatic: [] }))).prismatic); }
+  async gemColours() { return (this.palette ||= (await assetJson(this.url('gems.json')).catch(() => ({ prismatic: [] }))).prismatic); }
+
+  cancelLoad() {
+    this.ticket = (this.ticket || 0) + 1;
+    this.viewer.cancelLoad();
+  }
 
   // Shows a hero — an address, or his id with what he wears ({ slot: id | [id, style] }) and
   // { gems, unusual, kinetic } by slot — in the form his items ask for; resolves once all is on.
@@ -138,13 +150,22 @@ export class Loadout {
       if (item && ticket === this.ticket) await this.viewer.wear(slot, item, style).catch(() => {});
     }));
     if (ticket !== this.ticket) return;
-    for (const slot of Object.keys(this.worn)) await this.apply(slot);
+    for (const slot of Object.keys(this.worn)) {
+      if (ticket !== this.ticket) return;
+      await this.apply(slot);
+    }
   }
   // A slot's gem, unusual effect and kinetic gem onto the viewer.
   async apply(slot) {
     if (!this.worn[slot] || !this.applies(slot)) return;
     const key = this.gems[slot] || this.socketed(slot);
-    if (this.takesGem(slot) && key) { const hex = (await this.gemColours()).find((g) => g.key === key)?.hex || null; this.viewer.gem(slot, hex); }
+    if (this.takesGem(slot) && key) {
+      const ticket = this.ticket;
+      const wear = this.worn[slot];
+      const hex = (await this.gemColours()).find((g) => g.key === key)?.hex || null;
+      if (ticket !== this.ticket || wear !== this.worn[slot]) return;
+      this.viewer.gem(slot, hex);
+    }
     if (this.unusual[slot] != null && this.unusualsOf(slot).some((u) => u.id === this.unusual[slot])) this.viewer.unusual(slot, this.unusual[slot]);
     const k = this.kinetics.find((x) => x.id === this.kinetic[slot]); if (k) this.viewer.kinetic(slot, k.activities);
   }

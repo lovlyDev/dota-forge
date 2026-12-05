@@ -46,6 +46,7 @@
 [data-background=cold] { --environment: radial-gradient(ellipse, #4a6370, #12191f); }
 [data-background=neutral] { --environment: radial-gradient(ellipse, #494942, #141614); }
 .df-viewport canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+.df-viewport[data-ready=false] canvas { visibility: hidden; }
 .df-scene-interaction { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 .df-scene-interaction:active { cursor: grabbing; }
 .df-scene-status { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-3); text-align: center; padding: var(--space-4); color: var(--secondary); }

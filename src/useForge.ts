@@ -7,6 +7,19 @@ import { parseForgeOutfit } from './library';
 export type { RosterHero } from './media/valveCatalog';
 const pixelRatioLimits = {Performance: .9, Standard: 1.5, Cinematic: 2};
 type Pets = Awaited<ReturnType<Loadout['couriers']>>;
+const sceneTimeout = 25_000;
+
+async function waitForScene<T>(operation: Promise<T>, look: Loadout) {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([operation, new Promise<never>((_, reject) => {
+      deadline = setTimeout(() => {
+        look.cancelLoad();
+        reject(new DOMException('The scene timed out', 'TimeoutError'));
+      }, sceneTimeout);
+    })]);
+  } finally { clearTimeout(deadline); }
+}
 
 export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = 'Standard', studioFill = .7, sceneVisible = true) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -24,6 +37,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
   const previewQueue = useRef(Promise.resolve());
   const previewSlot = useRef<string | null>(null);
   const previewVersion = useRef(0);
+  const sceneAttempt = useRef<{ id: string; outfit?: Worn | string; record: boolean } | undefined>(undefined);
   const timeline = useRef({entries: [] as string[], at: -1});
   const [roster, setRoster] = useState<RosterHero[]>([]);
   const [rosterError, setRosterError] = useState(false);
@@ -42,6 +56,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
   const [animations, setAnimations] = useState<HeroViewer['animations']>([]);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [error, setError] = useState<'scene' | 'item'>();
+  const [sceneTimedOut, setSceneTimedOut] = useState(false);
   const [limitedOutfit, setLimitedOutfit] = useState(false);
 
   useEffect(() => {
@@ -54,8 +69,8 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
 
   useEffect(() => {
     renderScene.current = sceneVisible;
-    if (engine.current) engine.current.viewer.renderEnabled = sceneVisible;
-  }, [sceneVisible]);
+    if (engine.current) engine.current.viewer.renderEnabled = sceneVisible && ready;
+  }, [sceneVisible, ready]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -100,7 +115,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
       if (!slot || !look) return;
       previewSlot.current = null;
       const item = look.worn[slot];
-      await look.wear(slot, item?.[0] ?? null, item?.[1]);
+      await waitForScene(look.wear(slot, item?.[0] ?? null, item?.[1]), look);
     }).catch(() => setError('item')).finally(() => setPreviewing(false));
     return previewQueue.current;
   }
@@ -117,7 +132,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
         const look = engine.current;
         if (!look || pending.current || version !== previewVersion.current) return;
         previewSlot.current = slot;
-        await look.viewer.wear(slot, id, style);
+        await waitForScene(look.viewer.wear(slot, id, style), look);
         if (version === previewVersion.current) setPreviewing(true);
       }).catch(() => { void restorePreview(); });
     }, 170);
@@ -126,10 +141,12 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
   async function show(id: string, outfit?: Worn | string, record = true) {
     if (pending.current) return false;
     pending.current = true;
+    sceneAttempt.current = { id, outfit, record };
     setHero(id);
     setBusy(true);
     setReady(false);
     setError(undefined);
+    setSceneTimedOut(false);
     setLimitedOutfit(false);
     setAnimation('');
     try {
@@ -146,7 +163,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
         });
         viewer.setStudioLighting(settings.studio, settings.studioFill);
         viewer.setPedestalVisible(settings.pedestal);
-        viewer.renderEnabled = renderScene.current;
+        viewer.renderEnabled = false;
         engine.current = new Loadout(viewer, {assets});
       }
       const look = engine.current;
@@ -155,7 +172,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
         return data;
       });
       const old = typeof outfit === 'string' ? parseForgeOutfit(outfit) : undefined;
-      await (old ? look.show(id, old.worn, old) : look.show(id, typeof outfit === 'string' ? undefined : outfit));
+      await waitForScene(old ? look.show(id, old.worn, old) : look.show(id, typeof outfit === 'string' ? undefined : outfit), look);
       if (!alive.current || engine.current !== look || !look.catalog) return false;
       const source = look.catalog;
       if (!pets.current && (look.worn.courier || look.worn.ward)) await request;
@@ -166,11 +183,13 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
       });
       setLimitedOutfit(!!old && Object.values(old.worn).some(([item]) => item > 0 && !Object.values(look.worn).some(wear => wear?.[0] === item)));
       look.viewer.paused = paused;
+      look.viewer.renderEnabled = renderScene.current;
       sync(look, record);
       setReady(true);
       return true;
     } catch (reason) {
       console.warn('Dota Forge could not load ' + id, reason);
+      setSceneTimedOut(reason instanceof DOMException && reason.name === 'TimeoutError');
       setError('scene');
       return false;
     } finally {
@@ -196,7 +215,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
         if (!look) break;
         await restorePreview();
         before = look.address;
-        await look.wear(name, choice.id, choice.style);
+        await waitForScene(look.wear(name, choice.id, choice.style), look);
         if (name === 'taunt' && choice.id !== null) {
           const clip = look.viewer.animations.find(value => /taunt/i.test(value.activity) || /^taunt/i.test(value.name));
           if (clip) look.viewer.play(clip.name);
@@ -206,7 +225,7 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
     } catch (reason) {
       const active = engine.current;
       if (before && active) {
-        await active.show(before).then(() => sync(active, false)).catch(() => {});
+        await waitForScene(active.show(before), active).then(() => sync(active, false)).catch(() => {});
       }
       console.warn('Dota Forge could not equip item', reason);
       setError('item');
@@ -231,7 +250,8 @@ export function useForge(bloom = .22, quality: keyof typeof pixelRatioLimits = '
 
   return {
     canvas, sceneInteraction, roster, rosterError, retryRoster: () => {setRosterError(false); setRosterAttempt(n => n + 1);},
-    hero, catalog, ready, busy, error, limitedOutfit, worn, activeWorn, paused, animation, animations,
+    hero, catalog, ready, busy, error, sceneTimedOut, limitedOutfit, worn, activeWorn, paused, animation, animations,
+    retryScene: () => { const attempt = sceneAttempt.current; return attempt && show(attempt.id, attempt.outfit, attempt.record); },
     show, address, historyPosition, stepHistory, preview, restorePreview, previewing,
     wear, acceptingWear: !busy || applyingWear.current,
     subscribeFrame: (draw: (canvas: HTMLCanvasElement) => void) => {
